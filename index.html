@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventario - Cellshoping</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#ff6600">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="stylesheet" href="style.css?v=60">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+    <div id="install-banner" class="install-banner" style="display: none;">
+        <div class="install-info">
+            <img src="icon-192.png" alt="Cellshoping App" class="install-icon">
+            <div><h4>Instalar Cellshoping</h4><p>Agrega el inventario a tu pantalla de inicio</p></div>
+        </div>
+        <button id="btn-instalar" class="btn-primary" style="margin-top: 0; width: auto; padding: 8px 15px;">Instalar</button>
+        <button id="btn-cerrar-banner" class="close-banner">&times;</button>
+    </div>
+
+    <div class="mobile-header">
+        <div class="logo-mobile">Cellshoping</div>
+        <button id="menu-toggle" class="hamburger-btn"><i class="fas fa-bars"></i></button>
+    </div>
+    <div id="mobile-overlay" class="overlay"></div>
+
+    <div class="bg-logo"><img src="logo.png" alt="Cellshoping Fondo"></div>
+
+    <div class="sidebar">
+        <div class="logo-container">
+            <h2>Cellshoping</h2><p>Control de Equipos</p>
+        </div>
+        <nav>
+            <button class="nav-btn active" onclick="showTab('nuevo', this)"><i class="fas fa-plus"></i> Ingresar Equipo</button>
+            <button class="nav-btn" onclick="showTab('nueva-venta', this)"><i class="fas fa-shopping-cart"></i> Ingresar Venta</button>
+            <button class="nav-btn" onclick="showTab('inventario', this)"><i class="fas fa-box"></i> Inventario Actual</button>
+            <button class="nav-btn" onclick="showTab('ventas', this)"><i class="fas fa-coins"></i> Historial Ventas</button>
+            <button class="nav-btn" onclick="showTab('registro', this)"><i class="fas fa-history"></i> Registro Histórico</button>
+            <button class="nav-btn" onclick="showTab('factura', this)"><i class="fas fa-file-invoice"></i> Crear Factura</button>
+        </nav>
+    </div>
+
+    <main class="content">
+        <!-- Pestaña: Nuevo Equipo -->
+        <section id="nuevo" class="tab-content active">
+            <div class="card form-card">
+                <h3>Registrar Nuevo Teléfono</h3>
+                <form id="form-ingreso">
+                    <div class="input-group">
+                        <label>Fecha de Ingreso</label>
+                        <input type="date" id="fecha" required>
+                    </div>
+                    <div class="input-group">
+                        <label>IMEI del Equipo</label>
+                        <div class="imei-scanner-group">
+                            <input type="number" id="imei" placeholder="Ej: 359123..." required>
+                            <div id="loading-imei" class="spinner-rgb" style="display: none;"></div>
+                            <button type="button" class="btn-scan" id="btn-scan-imei" onclick="abrirScanner('imei')"><i class="fas fa-barcode"></i> Escanear</button>
+                        </div>
+                    </div>
+                    <div class="input-group">
+                        <label>Modelo del Equipo</label>
+                        <input type="text" id="modelo" placeholder="Ej: Samsung Galaxy A54" required>
+                    </div>
+                    <div class="row">
+                        <div class="input-group">
+                            <label>RAM (GB)</label>
+                            <input type="number" id="ram" placeholder="Ej: 8" required>
+                        </div>
+                        <div class="input-group">
+                            <label>ROM (GB)</label>
+                            <input type="number" id="rom" placeholder="Ej: 256" required>
+                        </div>
+                    </div>
+                    <div class="input-group">
+                        <label>Precio de Entrada (COP)</label>
+                        <input type="text" id="precio_entrada" placeholder="Ej: 850.000" oninput="formatearMoneda(this)" required>
+                    </div>
+                    <button type="submit" class="btn-primary">Guardar en Inventario</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- Pestaña: Inventario -->
+        <section id="inventario" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Equipos Disponibles</h3>
+                    <button class="btn-pdf" onclick="descargarPDF('inventario')"><i class="fas fa-file-pdf"></i> PDF</button>
+                </div>
+                <div class="table-responsive">
+                    <table id="tabla-inventario">
+                        <thead>
+                            <tr><th>N°</th><th>Fecha Ingreso</th><th>IMEI</th><th>Modelo</th><th>Specs</th><th>Precio Costo</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Pestaña: Ingresar Venta -->
+        <section id="nueva-venta" class="tab-content">
+            <div class="card form-card">
+                <h3>Registrar Salida / Venta</h3>
+                <form id="form-venta">
+                    <div class="input-group">
+                        <label>Buscar Equipo (Por Modelo o escanear IMEI)</label>
+                        <div class="imei-scanner-group">
+                            <input type="text" id="buscar_imei" list="lista-imeis" placeholder="Escribe o escanea..." required autocomplete="off">
+                            <button type="button" class="btn-scan" onclick="abrirScanner('buscar_imei')"><i class="fas fa-barcode"></i> Escanear</button>
+                        </div>
+                        <datalist id="lista-imeis"></datalist>
+                    </div>
+                    
+                    <div id="info-equipo-venta" class="info-box" style="display: none;">
+                        <p class="resaltado"><strong>Equipo Seleccionado:</strong></p>
+                        <p id="detalle-modelo"></p>
+                        <p id="detalle-costo"></p>
+                    </div>
+
+                    <div class="input-group">
+                        <label>Plataforma de Pago / Crédito</label>
+                        <select id="plataforma_venta" required>
+                            <option value="Contado" selected>💰 Contado</option>
+                            <option value="Aló Crédit">📱 Aló Crédit</option>
+                            <option value="PayJoy">📱 PayJoy</option>
+                        </select>
+                    </div>
+
+                    <div class="row">
+                        <div class="input-group">
+                            <label>Precio Final Venta (COP)</label>
+                            <input type="text" id="precio_venta" placeholder="Ej: 1.100.000" oninput="formatearMoneda(this)" required>
+                        </div>
+                        <div class="input-group">
+                            <label>Cuota Inicial / Abono</label>
+                            <input type="text" id="cuota_inicial" placeholder="Ej: 300.000 (Opcional)" oninput="formatearMoneda(this)">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn-primary" id="btn-confirmar-venta" disabled>Confirmar Venta</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- Pestaña: Historial de Ventas -->
+        <section id="ventas" class="tab-content">
+            <div class="card">
+                <div class="card-header" style="flex-wrap: wrap; gap: 15px;">
+                    <h3 style="margin:0; border:none; padding:0;">Historial de Equipos Vendidos</h3>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <select id="filtro-mes-ventas" onchange="renderizarVistas()" style="padding: 8px 12px; border: 1px solid var(--primary-orange); border-radius: 6px; cursor: pointer; font-weight: bold; width: auto; font-size: 14px;">
+                            <option value="todos">Mes: Todos</option>
+                        </select>
+                        <button class="btn-pdf" onclick="descargarPDF('ventas')"><i class="fas fa-file-pdf"></i> PDF</button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table id="tabla-ventas">
+                        <thead>
+                            <tr><th>Fecha y Hora</th><th>IMEI</th><th>Modelo</th><th>Costo</th><th>Venta Neta</th><th>Plataforma</th><th>Ganancia</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Pestaña: Registro Histórico -->
+        <section id="registro" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Registro Histórico Master</h3>
+                    <button class="btn-pdf" onclick="descargarPDF('registro')"><i class="fas fa-file-pdf"></i> PDF</button>
+                </div>
+                <div class="table-responsive">
+                    <table id="tabla-registro">
+                        <thead>
+                            <tr><th>Fecha de Ingreso</th><th>IMEI</th><th>Modelo</th><th>Specs</th><th>Costo</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+        
+        <!-- Pestaña: Crear Factura -->
+        <section id="factura" class="tab-content">
+            <div class="card form-card">
+                <h3>Generar Factura de Venta</h3>
+                <form id="form-factura">
+                    <div class="input-group">
+                        <label>Buscar Equipo Vendido (Por Modelo o Escanear IMEI)</label>
+                        <div class="imei-scanner-group">
+                            <input type="text" id="buscar_imei_factura" list="lista-imeis-ventas" placeholder="Escanea el IMEI del equipo vendido..." required autocomplete="off">
+                            <button type="button" class="btn-scan" onclick="abrirScanner('buscar_imei_factura')"><i class="fas fa-barcode"></i> Escanear</button>
+                        </div>
+                        <datalist id="lista-imeis-ventas"></datalist>
+                    </div>
+
+                    <div id="info-equipo-factura" class="info-box" style="display: none;">
+                        <p class="resaltado"><strong>Equipo Vendido Encontrado:</strong></p>
+                        <p id="detalle-modelo-factura"></p>
+                        <p id="detalle-venta-factura"></p>
+                    </div>
+
+                    <div class="input-group">
+                        <label>Nombre del Cliente</label>
+                        <input type="text" id="cliente_nombre" placeholder="Ej: Juan Pérez" required>
+                    </div>
+                    <div class="row">
+                        <div class="input-group">
+                            <label>Cédula del Cliente</label>
+                            <input type="number" id="cliente_cedula" placeholder="Ej: 1002..." required>
+                        </div>
+                        <div class="input-group">
+                            <label>Teléfono del Cliente</label>
+                            <input type="number" id="cliente_telefono" placeholder="Ej: 320..." required>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="input-group">
+                            <label>N° Cuotas</label>
+                            <input type="number" id="factura_cuotas" placeholder="Ej: 4">
+                        </div>
+                        <div class="input-group">
+                            <label>Pago Cuota (COP)</label>
+                            <input type="text" id="factura_valor_cuota" placeholder="Ej: 150.000" oninput="formatearMoneda(this)">
+                        </div>
+                        <div class="input-group">
+                            <label>Frecuencia</label>
+                            <select id="factura_frecuencia">
+                                <option value="">No aplica (Contado)</option>
+                                <option value="15">15 Días (Quincenal)</option>
+                                <option value="30">30 Días (Mensual)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="input-group">
+                            <label>Vendedor Autorizado</label>
+                            <select id="vendedor_nombre" required>
+                                <option value="Giovanny Ortegón">Giovanny Ortegón</option>
+                                <option value="Ladiannys Villegas">Ladiannys Villegas</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="input-group">
+                        <label>Firma del Cliente (Dibujar con el dedo)</label>
+                        <div style="border: 2px dashed var(--primary-orange); border-radius: 6px; background: #ffffff; touch-action: none; overflow: hidden;">
+                            <canvas id="firma_cliente" width="400" height="150" style="width: 100%; display: block;"></canvas>
+                        </div>
+                        <button type="button" class="btn-scan" onclick="limpiarFirma()" style="margin-top: 5px; justify-content: center;"><i class="fas fa-eraser"></i> Borrar Firma</button>
+                    </div>
+
+                    <button type="submit" class="btn-primary" id="btn-generar-factura" disabled><i class="fas fa-file-pdf"></i> Generar Factura en PDF</button>
+                </form>
+            </div>
+        </section>
+    </main>
+    
+    <!-- Modal para el Escáner Centrado -->
+    <div id="scanner-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-modal" onclick="cerrarScanner()">&times;</span>
+            <h3 style="color: var(--primary-orange); margin-bottom: 10px;">Escaneando...</h3>
+            <div id="reader"></div>
+        </div>
+    </div>
+    
+    <!-- MODAL DE ALERTA PERSONALIZADA -->
+    <div id="custom-alert" class="modal">
+        <div class="modal-content alert-content">
+            <div class="alert-icon" id="alert-icon"><i class="fas fa-exclamation-circle"></i></div>
+            <h3 id="alert-title" style="color: var(--primary-orange); margin-bottom: 10px;">Alerta</h3>
+            <p id="alert-message">Mensaje...</p>
+            <button class="btn-primary" onclick="cerrarAlerta()" style="width: 100%; margin-top: 15px;">Aceptar</button>
+        </div>
+    </div>
+
+    <!-- Librerías limpias -->
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="app.js?v=70"></script>
+</body>
+</html>
