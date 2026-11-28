@@ -100,12 +100,14 @@ const formatCOP = (num) => new Intl.NumberFormat('es-CO', { style: 'currency', c
 let inventario = [];
 let ventas = [];
 let registroHistorico = [];
+let facturas = []; // NUEVA MEMORIA: Para las facturas
 let equipoEncontrado = null; 
 
 try {
     inventario = JSON.parse(localStorage.getItem('cellshopping_inventario')) || [];
     ventas = JSON.parse(localStorage.getItem('cellshopping_ventas')) || [];
     registroHistorico = JSON.parse(localStorage.getItem('cellshopping_registro')) || inventario.slice(); 
+    facturas = JSON.parse(localStorage.getItem('cellshopping_facturas')) || [];
 } catch(e) {
     console.warn("Memoria local reiniciada");
 }
@@ -113,8 +115,7 @@ try {
 inventario = inventario.filter(eq => eq && eq.imei);
 ventas = ventas.filter(eq => eq && eq.imei);
 
-// 🚨 AQUÍ PEGAS LA URL DEL EXCEL TEMPORAL DE PRUEBAS 🚨
-const API_URL = "https://script.google.com/macros/s/AKfycbx3u48RcqFHrI1zz6lsjMCuH_PNG5aaZDd8zsf-7LONsjXlkkOWuZQgRVknhOWT90RJUQ/exec"; 
+const API_URL = "https://script.google.com/macros/s/AKfycbxdYJoJgN1fA8yJnprN3u5WsiW14xAug3GyfdKAkeD8YjkaS-I52Bp4I0362mNwdRnK6Q/exec"; 
 
 async function sincronizarDesdeNube() {
     if (!API_URL || API_URL.includes("AQUI_PEGA")) return;
@@ -124,6 +125,7 @@ async function sincronizarDesdeNube() {
         inventario = datos.inventario || [];
         ventas = datos.ventas || [];
         registroHistorico = datos.registro || [];
+        facturas = datos.facturas || []; // Extrae las facturas de la nube
         guardarDatosLocales();
         renderizarVistas();
     } catch (error) {
@@ -136,15 +138,18 @@ function guardarDatosLocales() {
     localStorage.setItem('cellshopping_inventario', JSON.stringify(inventario));
     localStorage.setItem('cellshopping_ventas', JSON.stringify(ventas));
     localStorage.setItem('cellshopping_registro', JSON.stringify(registroHistorico));
+    localStorage.setItem('cellshopping_facturas', JSON.stringify(facturas));
 }
 
 function renderizarVistas() {
     const tbodyInventario = document.querySelector('#tabla-inventario tbody');
     const tbodyVentas = document.querySelector('#tabla-ventas tbody');
     const tbodyRegistro = document.querySelector('#tabla-registro tbody');
+    const tbodyFacturas = document.querySelector('#tabla-facturas tbody');
     const listaImeis = document.getElementById('lista-imeis');
     const listaImeisVentas = document.getElementById('lista-imeis-ventas');
     
+    // --- 1. INVENTARIO ---
     if(tbodyInventario) tbodyInventario.innerHTML = '';
     if(listaImeis) listaImeis.innerHTML = ''; 
     
@@ -160,6 +165,7 @@ function renderizarVistas() {
         if(listaImeis) listaImeis.innerHTML += `<option value="${equipo.imei}">${equipo.modelo}</option>`;
     });
 
+    // --- 2. HISTORIAL DE VENTAS ---
     if(tbodyVentas) tbodyVentas.innerHTML = '';
     if(listaImeisVentas) listaImeisVentas.innerHTML = '';
     
@@ -231,6 +237,7 @@ function renderizarVistas() {
             </tr>`;
     }
 
+    // --- 3. REGISTRO MASTER ---
     if(tbodyRegistro) {
         tbodyRegistro.innerHTML = '';
         registroHistorico.forEach(equipo => {
@@ -243,6 +250,63 @@ function renderizarVistas() {
                 </tr>`;
         });
     }
+
+    // --- 4. NUEVO: HISTORIAL DE FACTURAS ---
+    if(tbodyFacturas) tbodyFacturas.innerHTML = '';
+    
+    const selectMesFacturas = document.getElementById('filtro-mes-facturas');
+    let mesFiltroFacturas = selectMesFacturas ? selectMesFacturas.value : 'todos';
+
+    // MAGIA: Poner automáticamente el mes actual la primera vez que se abre
+    if (selectMesFacturas && !selectMesFacturas.dataset.init) {
+        const hoy = new Date();
+        mesFiltroFacturas = `${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+        selectMesFacturas.dataset.init = "true";
+    }
+
+    let mesesFacturasDisp = new Set();
+    facturas.forEach(f => {
+        const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+        if (match) mesesFacturasDisp.add(`${match[2].padStart(2, '0')}/${match[3]}`); 
+    });
+
+    if (selectMesFacturas) {
+        selectMesFacturas.innerHTML = '<option value="todos">Mes: Todos</option>';
+        const nombresMeses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+        Array.from(mesesFacturasDisp).sort().reverse().forEach(mes => {
+            const [m, a] = mes.split('/');
+            const opt = document.createElement('option');
+            opt.value = mes;
+            opt.textContent = `${nombresMeses[parseInt(m)-1]} ${a}`;
+            if (mes === mesFiltroFacturas) opt.selected = true;
+            selectMesFacturas.appendChild(opt);
+        });
+        
+        if(selectMesFacturas.selectedIndex === -1) {
+            selectMesFacturas.value = 'todos';
+            mesFiltroFacturas = 'todos';
+        }
+    }
+
+    const facturasFiltradas = facturas.filter(f => {
+        if(!f || !f.cliente_nombre) return false;
+        if (mesFiltroFacturas === 'todos') return true;
+        const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+        if(match) return `${match[2].padStart(2, '0')}/${match[3]}` === mesFiltroFacturas;
+        return true;
+    });
+
+    facturasFiltradas.forEach(f => {
+        if (tbodyFacturas) tbodyFacturas.innerHTML += `
+            <tr>
+                <td style="font-size: 13px;">${limpiarFecha(f.fecha_factura)}</td>
+                <td><strong>${f.cliente_nombre}</strong></td>
+                <td>${f.cliente_cedula}</td>
+                <td>${f.cliente_telefono}</td>
+                <td>${f.modelo}<br><small style="color:var(--text-muted)">IMEI: ${f.imei}</small></td>
+                <td style="color: var(--primary-orange);">${f.vendedor}</td>
+            </tr>`;
+    });
 }
 
 // ==========================================
@@ -534,6 +598,26 @@ window.descargarPDF = function(tipo) {
         filas = registroHistorico.map(eq => [
             limpiarFecha(eq.fecha), eq.imei, eq.modelo, `${eq.ram} / ${eq.rom}`, formatCOP(eq.precio_entrada)
         ]);
+    } else if (tipo === 'facturas') {
+        // NUEVO: PDF para las facturas guardadas
+        titulo = "Historial de Facturas - Cellshoping";
+        columnas = ["Fecha", "Cliente", "Cédula", "Teléfono", "Equipo / IMEI", "Vendedor"];
+        
+        const selectMes = document.getElementById('filtro-mes-facturas');
+        const mesFiltro = selectMes ? selectMes.value : 'todos';
+        
+        const filtradasPDF = facturas.filter(f => {
+            if(!f || !f.cliente_nombre) return false;
+            if (mesFiltro === 'todos') return true;
+            const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+            if(match) return `${match[2].padStart(2, '0')}/${match[3]}` === mesFiltro;
+            return true;
+        });
+
+        filas = filtradasPDF.map(f => [
+            limpiarFecha(f.fecha_factura), f.cliente_nombre, f.cliente_cedula, f.cliente_telefono, 
+            `${f.modelo}\n(${f.imei})`, f.vendedor
+        ]);
     }
 
     doc.setFontSize(18);
@@ -645,10 +729,9 @@ if (formFactura) {
 
         const firmaDatos = canvasFirma ? canvasFirma.toDataURL('image/jpeg', 0.6) : null; 
         
-        // 1. Genera el PDF (como antes)
         generarFacturaClientePDF(equipoVendidoEncontrado, nombre, cedula, telefono, vendedor, firmaDatos, cuotas, valorCuota, frecuencia);
         
-        // 2. NUEVO: Prepara los datos para guardarlos en la hoja "Facturas" de Google Sheets
+        // Empaqueta los datos para guardarlos en la tabla
         const nuevaFactura = {
             fecha_factura: new Date().toLocaleDateString('es-CO'),
             cliente_nombre: nombre,
@@ -666,7 +749,10 @@ if (formFactura) {
             frecuencia_dias: frecuencia || 'N/A'
         };
 
-        // 3. NUEVO: Envía los datos de la factura a Apps Script
+        facturas.push(nuevaFactura);
+        guardarDatosLocales();
+        renderizarVistas();
+
         if(API_URL && !API_URL.includes("AQUI_PEGA")) {
             fetch(API_URL, {
                 method: 'POST',
@@ -679,7 +765,6 @@ if (formFactura) {
             .catch(err => console.log("Error guardando factura en la nube: ", err));
         }
 
-        // 4. Limpia el formulario
         this.reset();
         limpiarFirma();
         document.getElementById('info-equipo-factura').style.display = 'none';

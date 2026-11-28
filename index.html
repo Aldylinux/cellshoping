@@ -7,7 +7,7 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#ff6600">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="stylesheet" href="style.css?v=60">
+    <link rel="stylesheet" href="style.css?v=80">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
 </head>
 <body>
@@ -39,6 +39,7 @@
             <button class="nav-btn" onclick="showTab('ventas', this)"><i class="fas fa-coins"></i> Historial Ventas</button>
             <button class="nav-btn" onclick="showTab('registro', this)"><i class="fas fa-history"></i> Registro Histórico</button>
             <button class="nav-btn" onclick="showTab('factura', this)"><i class="fas fa-file-invoice"></i> Crear Factura</button>
+            <button class="nav-btn" onclick="showTab('historial-facturas', this)"><i class="fas fa-file-alt"></i> Historial Facturas</button>
         </nav>
     </div>
 
@@ -262,6 +263,30 @@
                 </form>
             </div>
         </section>
+
+        <!-- NUEVA PESTAÑA: Historial de Facturas -->
+        <section id="historial-facturas" class="tab-content">
+            <div class="card">
+                <div class="card-header" style="flex-wrap: wrap; gap: 15px;">
+                    <h3 style="margin:0; border:none; padding:0;">Historial de Facturas Generadas</h3>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <select id="filtro-mes-facturas" onchange="renderizarVistas()" style="padding: 8px 12px; border: 1px solid var(--primary-orange); border-radius: 6px; cursor: pointer; font-weight: bold; width: auto; font-size: 14px;">
+                            <!-- Opciones generadas automáticamente -->
+                        </select>
+                        <button class="btn-pdf" onclick="descargarPDF('facturas')"><i class="fas fa-file-pdf"></i> PDF</button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table id="tabla-facturas">
+                        <thead>
+                            <tr><th>Fecha</th><th>Cliente</th><th>Cédula</th><th>Teléfono</th><th>Equipo / IMEI</th><th>Vendedor</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
     </main>
     
     <!-- Modal para el Escáner Centrado -->
@@ -287,6 +312,6 @@
     <script src="https://unpkg.com/html5-qrcode"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-    <script src="app.js?v=70"></script>
+    <script src="app.js?v=80"></script>
 </body>
 </html>
