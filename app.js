@@ -100,7 +100,7 @@ const formatCOP = (num) => new Intl.NumberFormat('es-CO', { style: 'currency', c
 let inventario = [];
 let ventas = [];
 let registroHistorico = [];
-let facturas = []; // NUEVA MEMORIA: Para las facturas
+let facturas = []; 
 let equipoEncontrado = null; 
 
 try {
@@ -115,6 +115,7 @@ try {
 inventario = inventario.filter(eq => eq && eq.imei);
 ventas = ventas.filter(eq => eq && eq.imei);
 
+// 🚨 AQUÍ PEGAS LA URL DE TU APPS SCRIPT 🚨
 const API_URL = "https://script.google.com/macros/s/AKfycbxdYJoJgN1fA8yJnprN3u5WsiW14xAug3GyfdKAkeD8YjkaS-I52Bp4I0362mNwdRnK6Q/exec"; 
 
 async function sincronizarDesdeNube() {
@@ -125,7 +126,7 @@ async function sincronizarDesdeNube() {
         inventario = datos.inventario || [];
         ventas = datos.ventas || [];
         registroHistorico = datos.registro || [];
-        facturas = datos.facturas || []; // Extrae las facturas de la nube
+        facturas = datos.facturas || []; 
         guardarDatosLocales();
         renderizarVistas();
     } catch (error) {
@@ -149,7 +150,6 @@ function renderizarVistas() {
     const listaImeis = document.getElementById('lista-imeis');
     const listaImeisVentas = document.getElementById('lista-imeis-ventas');
     
-    // --- 1. INVENTARIO ---
     if(tbodyInventario) tbodyInventario.innerHTML = '';
     if(listaImeis) listaImeis.innerHTML = ''; 
     
@@ -165,7 +165,6 @@ function renderizarVistas() {
         if(listaImeis) listaImeis.innerHTML += `<option value="${equipo.imei}">${equipo.modelo}</option>`;
     });
 
-    // --- 2. HISTORIAL DE VENTAS ---
     if(tbodyVentas) tbodyVentas.innerHTML = '';
     if(listaImeisVentas) listaImeisVentas.innerHTML = '';
     
@@ -237,7 +236,6 @@ function renderizarVistas() {
             </tr>`;
     }
 
-    // --- 3. REGISTRO MASTER ---
     if(tbodyRegistro) {
         tbodyRegistro.innerHTML = '';
         registroHistorico.forEach(equipo => {
@@ -251,13 +249,11 @@ function renderizarVistas() {
         });
     }
 
-    // --- 4. NUEVO: HISTORIAL DE FACTURAS ---
     if(tbodyFacturas) tbodyFacturas.innerHTML = '';
     
     const selectMesFacturas = document.getElementById('filtro-mes-facturas');
     let mesFiltroFacturas = selectMesFacturas ? selectMesFacturas.value : 'todos';
 
-    // MAGIA: Poner automáticamente el mes actual la primera vez que se abre
     if (selectMesFacturas && !selectMesFacturas.dataset.init) {
         const hoy = new Date();
         mesFiltroFacturas = `${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
@@ -297,6 +293,7 @@ function renderizarVistas() {
     });
 
     facturasFiltradas.forEach(f => {
+        const indexOriginal = facturas.indexOf(f);
         if (tbodyFacturas) tbodyFacturas.innerHTML += `
             <tr>
                 <td style="font-size: 13px;">${limpiarFecha(f.fecha_factura)}</td>
@@ -305,6 +302,7 @@ function renderizarVistas() {
                 <td>${f.cliente_telefono}</td>
                 <td>${f.modelo}<br><small style="color:var(--text-muted)">IMEI: ${f.imei}</small></td>
                 <td style="color: var(--primary-orange);">${f.vendedor}</td>
+                <td><button class="btn-pdf" style="padding: 8px;" onclick="descargarFacturaHistorica(${indexOriginal})" title="Descargar PDF WhatsApp"><i class="fas fa-download"></i></button></td>
             </tr>`;
     });
 }
@@ -598,26 +596,6 @@ window.descargarPDF = function(tipo) {
         filas = registroHistorico.map(eq => [
             limpiarFecha(eq.fecha), eq.imei, eq.modelo, `${eq.ram} / ${eq.rom}`, formatCOP(eq.precio_entrada)
         ]);
-    } else if (tipo === 'facturas') {
-        // NUEVO: PDF para las facturas guardadas
-        titulo = "Historial de Facturas - Cellshoping";
-        columnas = ["Fecha", "Cliente", "Cédula", "Teléfono", "Equipo / IMEI", "Vendedor"];
-        
-        const selectMes = document.getElementById('filtro-mes-facturas');
-        const mesFiltro = selectMes ? selectMes.value : 'todos';
-        
-        const filtradasPDF = facturas.filter(f => {
-            if(!f || !f.cliente_nombre) return false;
-            if (mesFiltro === 'todos') return true;
-            const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-            if(match) return `${match[2].padStart(2, '0')}/${match[3]}` === mesFiltro;
-            return true;
-        });
-
-        filas = filtradasPDF.map(f => [
-            limpiarFecha(f.fecha_factura), f.cliente_nombre, f.cliente_cedula, f.cliente_telefono, 
-            `${f.modelo}\n(${f.imei})`, f.vendedor
-        ]);
     }
 
     doc.setFontSize(18);
@@ -654,9 +632,10 @@ window.descargarPDF = function(tipo) {
 };
 
 // ==========================================
-// 9. MÓDULO DE FACTURACIÓN Y COMPARTIR
+// 9. MÓDULO DE FACTURACIÓN (TIRILLA Y PDF)
 // ==========================================
 let equipoVendidoEncontrado = null;
+let firmaRealizada = false; 
 
 const canvasFirma = document.getElementById('firma_cliente');
 let ctxFirma = canvasFirma ? canvasFirma.getContext('2d') : null;
@@ -671,7 +650,12 @@ if (canvasFirma) {
     };
 
     const iniciar = (e) => { e.preventDefault(); dibujando = true; const pos = obtenerPos(e); ctxFirma.beginPath(); ctxFirma.moveTo(pos.x, pos.y); };
-    const dibujar = (e) => { if (!dibujando) return; e.preventDefault(); const pos = obtenerPos(e); ctxFirma.lineTo(pos.x, pos.y); ctxFirma.strokeStyle = '#000000'; ctxFirma.lineWidth = 2; ctxFirma.stroke(); };
+    const dibujar = (e) => { 
+        if (!dibujando) return; 
+        e.preventDefault(); const pos = obtenerPos(e); 
+        ctxFirma.lineTo(pos.x, pos.y); ctxFirma.strokeStyle = '#000000'; ctxFirma.lineWidth = 2; ctxFirma.stroke(); 
+        firmaRealizada = true; 
+    };
     const detener = () => { dibujando = false; ctxFirma.closePath(); };
 
     canvasFirma.addEventListener('mousedown', iniciar);
@@ -685,7 +669,8 @@ if (canvasFirma) {
     window.limpiarFirma = () => { 
         if(ctxFirma) {
             ctxFirma.fillStyle = "#ffffff"; 
-            ctxFirma.fillRect(0, 0, canvasFirma.width, canvasFirma.height); 
+            ctxFirma.fillRect(0, 0, canvasFirma.width, canvasFirma.height);
+            firmaRealizada = false; 
         }
     };
     limpiarFirma(); 
@@ -712,6 +697,9 @@ if (inputBuscarFactura) {
     });
 }
 
+// ==========================================
+// SOLUCIÓN PC: IMPRESIÓN CON VENTANA POPUP
+// ==========================================
 const formFactura = document.getElementById('form-factura');
 if (formFactura) {
     formFactura.addEventListener('submit', function(e) {
@@ -726,12 +714,12 @@ if (formFactura) {
         const cuotas = document.getElementById('factura_cuotas') ? document.getElementById('factura_cuotas').value : '';
         const valorCuota = document.getElementById('factura_valor_cuota') ? document.getElementById('factura_valor_cuota').value : '';
         const frecuencia = document.getElementById('factura_frecuencia') ? document.getElementById('factura_frecuencia').value : '';
-
-        const firmaDatos = canvasFirma ? canvasFirma.toDataURL('image/jpeg', 0.6) : null; 
+        const firmaDatos = (canvasFirma && firmaRealizada) ? canvasFirma.toDataURL('image/jpeg', 0.6) : null; 
         
-        generarFacturaClientePDF(equipoVendidoEncontrado, nombre, cedula, telefono, vendedor, firmaDatos, cuotas, valorCuota, frecuencia);
+        // 1. ABRIR VENTANA DE IMPRESIÓN SEGURA
+        imprimirTicketPOS(equipoVendidoEncontrado, nombre, cedula, telefono, vendedor, firmaDatos, cuotas, valorCuota, frecuencia);
         
-        // Empaqueta los datos para guardarlos en la tabla
+        // 2. GUARDAR DATOS EN SEGUNDO PLANO
         const nuevaFactura = {
             fecha_factura: new Date().toLocaleDateString('es-CO'),
             cliente_nombre: nombre,
@@ -760,9 +748,9 @@ if (formFactura) {
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' }
             })
             .then(() => {
-                mostrarAlerta('Factura Guardada', 'La factura se generó en PDF y los datos del cliente se guardaron en la nube correctamente.', 'success');
+                mostrarAlerta('Operación Exitosa', 'La factura fue enviada a imprimir y guardada en el historial.', 'success');
             })
-            .catch(err => console.log("Error guardando factura en la nube: ", err));
+            .catch(err => console.log("Error guardando factura: ", err));
         }
 
         this.reset();
@@ -773,12 +761,114 @@ if (formFactura) {
     });
 }
 
-function generarFacturaClientePDF(equipo, cliente, cedula, telefono, vendedor, firmaClienteBase64, cuotas, valorCuota, frecuencia) {
+function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaClienteBase64, cuotas, valorCuota, frecuencia) {
+    const numeroFactura = "FAC-" + Math.floor(Date.now() / 10000).toString();
+    const fechaActual = new Date().toLocaleString('es-CO');
+    let valorNeto = equipo.saldo_pendiente !== undefined ? equipo.saldo_pendiente : equipo.precio_venta;
+
+    let firmaHTML = firmaClienteBase64 
+        ? `<img src="${firmaClienteBase64}" style="max-width: 150px; max-height: 60px; display: block; margin: 0 auto; filter: grayscale(100%);">` 
+        : `<div style="font-family: 'Brush Script MT', cursive; font-size: 24px; text-align: center; padding: 10px 0;">${cliente}</div>`;
+
+    // Obtener la ruta de la imagen local para que cargue en la nueva ventana
+    let logoRuta = window.location.origin + window.location.pathname.replace('index.html', '') + 'logo.png';
+
+    let ticketHTML = `
+    <html>
+    <head>
+        <title>Ticket POS</title>
+        <style>
+            @page { margin: 0; size: 80mm auto; }
+            body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #000; width: 75mm; padding: 2mm; margin: 0 auto; background: white; }
+            .t-center { text-align: center; }
+            .t-right { text-align: right; }
+            .t-bold { font-weight: bold; }
+            .t-divider { border-top: 1px dashed #000; margin: 8px 0; }
+            table { width: 100%; font-size: 12px; border-collapse: collapse; }
+            td { padding: 3px 0; }
+        </style>
+    </head>
+    <body onload="window.print(); window.onafterprint = function(){ window.close(); }">
+        <div class="t-center">
+            <img src="${logoRuta}" style="max-width: 120px; filter: grayscale(100%);">
+            <div class="t-bold" style="font-size: 16px; margin-top: 5px;">CELLSHOPING</div>
+            <div>NIT: 16075376</div>
+            <div>Cra 8 # 5-33 Centro</div>
+            <div>Fresno - Tolima</div>
+            <div>Tel: 320 640 00 84</div>
+        </div>
+        <div class="t-divider"></div>
+        <div><strong>FACTURA:</strong> ${numeroFactura}</div>
+        <div><strong>FECHA:</strong> ${fechaActual}</div>
+        <div><strong>CAJERO:</strong> ${vendedor.toUpperCase()}</div>
+        <div class="t-divider"></div>
+        <div class="t-center t-bold">DATOS DEL CLIENTE</div>
+        <div>Nombre: ${cliente}</div>
+        <div>CC/NIT: ${cedula}</div>
+        <div>Teléfono: ${telefono}</div>
+        <div class="t-divider"></div>
+        <div class="t-center t-bold">DESCRIPCIÓN DEL EQUIPO</div>
+        <div>1x ${equipo.modelo}</div>
+        <div>IMEI: ${equipo.imei}</div>
+        <div class="t-divider"></div>
+        <table>
+            <tr><td>TOTAL:</td><td class="t-right">${formatCOP(equipo.precio_venta)}</td></tr>
+            ${equipo.cuota_inicial > 0 ? `
+            <tr><td>ABONO:</td><td class="t-right">${formatCOP(equipo.cuota_inicial)}</td></tr>
+            <tr><td class="t-bold">SALDO:</td><td class="t-right t-bold">${formatCOP(valorNeto)}</td></tr>` : ''}
+            <tr><td>MÉTODO:</td><td class="t-right">${equipo.plataforma || 'Contado'}</td></tr>
+        </table>
+    `;
+
+    if(cuotas > 0) {
+        ticketHTML += `
+            <div class="t-divider"></div>
+            <div class="t-center t-bold">PLAN DE PAGOS</div>
+            <div>Cuotas: ${cuotas}</div>
+            <div>Valor: $${valorCuota}</div>
+            <div>Cada: ${frecuencia} días</div>
+        `;
+    }
+
+    ticketHTML += `
+        <div class="t-divider"></div>
+        <div style="font-size: 10px; text-align: justify;">
+            <div class="t-center t-bold" style="margin-bottom: 3px;">TÉRMINOS DE GARANTÍA</div>
+            1. Garantía 1 año por defectos de fábrica.<br>
+            2. NO CUBRE: Golpes, humedad, display roto o mala manipulación.<br>
+            3. Presentar caja y factura.<br>
+            4. Registrar IMEI en 20 días hábiles.
+        </div>
+        <div class="t-divider"></div>
+        <div class="t-center" style="margin-top: 20px;">
+            ${firmaHTML}
+            <div style="border-top: 1px solid #000; width: 80%; margin: 0 auto;"></div>
+            <div style="margin-top: 3px;">Firma Cliente / Comprador</div>
+            <div>CC: ${cedula}</div>
+        </div>
+        <div class="t-center t-bold" style="margin-top: 20px; font-size: 14px;">
+            ¡GRACIAS POR SU COMPRA!
+        </div>
+    </body>
+    </html>
+    `;
+
+    // Abre una ventana emergente limpia y lanza la impresión
+    let ventanaImpresion = window.open('', '', 'width=400,height=600');
+    ventanaImpresion.document.write(ticketHTML);
+    ventanaImpresion.document.close();
+}
+
+// ==========================================
+// DESCARGAR EL PDF (A4) PARA WHATSAPP
+// ==========================================
+window.descargarFacturaHistorica = function(index) {
+    const f = facturas[index];
+    if(!f) return;
+
     try {
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF('p', 'mm', 'a4'); 
-
-        const numeroFactura = "FAC-" + Math.floor(Date.now() / 10000).toString(); 
 
         const logoImg = document.querySelector('.bg-logo img');
         if (logoImg) {
@@ -791,93 +881,66 @@ function generarFacturaClientePDF(equipo, cliente, cedula, telefono, vendedor, f
                 tCtx.drawImage(logoImg, 0, 0, 200, 200);
                 const logoComprimido = tempCanvas.toDataURL('image/jpeg', 0.6);
                 doc.addImage(logoComprimido, 'JPEG', 14, 12, 28, 28, 'logo', 'FAST'); 
-            } 
-            catch(err) { console.log('Logo no renderizado', err); }
+            } catch(err) {}
         }
 
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(26);
-        doc.setTextColor(128, 0, 128); 
+        doc.setFont("helvetica", "bold"); doc.setFontSize(26); doc.setTextColor(128, 0, 128); 
         doc.text("CELLSHOPING", 105, 20, { align: 'center' });
-        
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(10);
-        doc.setTextColor(100, 100, 100);
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(100, 100, 100);
         doc.text("NIT: 16075376", 105, 26, { align: 'center' });
         doc.text("Cra 8 # 5-33 Centro, Fresno - Tolima", 105, 31, { align: 'center' });
         doc.text("Tel: 320 640 00 84", 105, 36, { align: 'center' });
 
-        doc.setFontSize(12);
-        doc.setTextColor(0, 0, 0);
-        doc.text(`FACTURA DE VENTA: ${numeroFactura}`, 14, 50);
-        doc.text(`FECHA DE COMPRA: ${limpiarFecha(equipo.fecha_hora_venta)}`, 14, 57);
+        doc.setFontSize(12); doc.setTextColor(0, 0, 0);
+        doc.text("COPIA HISTÓRICA DE FACTURA", 14, 50);
+        doc.text(`FECHA DE COMPRA: ${f.fecha_factura}`, 14, 57);
 
-        doc.setDrawColor(255, 102, 0);
-        doc.setLineWidth(0.5);
-        doc.line(14, 62, 196, 62); 
+        doc.setDrawColor(255, 102, 0); doc.setLineWidth(0.5); doc.line(14, 62, 196, 62); 
         
-        doc.setFontSize(11);
-        doc.text("DATOS DEL CLIENTE:", 14, 70);
-        doc.setFontSize(10);
-        doc.setTextColor(50, 50, 50);
-        doc.text(`Nombre: ${cliente}`, 14, 77);
-        doc.text(`C.C / NIT: ${cedula}`, 14, 83);
-        doc.text(`Teléfono: ${telefono}`, 14, 89);
+        doc.setFontSize(11); doc.text("DATOS DEL CLIENTE:", 14, 70);
+        doc.setFontSize(10); doc.setTextColor(50, 50, 50);
+        doc.text(`Nombre: ${f.cliente_nombre}`, 14, 77);
+        doc.text(`C.C / NIT: ${f.cliente_cedula}`, 14, 83);
+        doc.text(`Teléfono: ${f.cliente_telefono}`, 14, 89);
 
         doc.autoTable({
             startY: 97,
             head: [["Cant.", "Descripción del Equipo", "IMEI", "Plataforma", "Valor Total"]],
-            body: [
-                ["1", equipo.modelo, equipo.imei, equipo.plataforma || 'Contado', formatCOP(equipo.precio_venta)]
-            ],
-            theme: 'grid',
-            headStyles: { fillColor: [255, 102, 0] },
-            styles: { fontSize: 10, cellPadding: 5 }
+            body: [["1", f.modelo, f.imei, f.plataforma, formatCOP(f.precio_total)]],
+            theme: 'grid', headStyles: { fillColor: [255, 102, 0] }, styles: { fontSize: 10, cellPadding: 5 }
         });
 
         let finalY = doc.lastAutoTable.finalY + 5;
 
-        if (equipo.cuota_inicial > 0) {
-            doc.setFontSize(10);
-            doc.setFont("helvetica", "bold");
-            doc.text(`Valor Total: ${formatCOP(equipo.precio_venta)}`, 130, finalY + 2);
-            doc.text(`Cuota Inicial (Abono): ${formatCOP(equipo.cuota_inicial)}`, 130, finalY + 8);
+        if (f.cuota_inicial > 0) {
+            doc.setFontSize(10); doc.setFont("helvetica", "bold");
+            doc.text(`Valor Total: ${formatCOP(f.precio_total)}`, 130, finalY + 2);
+            doc.text(`Cuota Inicial (Abono): ${formatCOP(f.cuota_inicial)}`, 130, finalY + 8);
             doc.setTextColor(220, 53, 69); 
-            doc.text(`Saldo a Financiar: ${formatCOP(equipo.saldo_pendiente)}`, 130, finalY + 14);
+            doc.text(`Saldo a Financiar: ${formatCOP(f.saldo_pendiente)}`, 130, finalY + 14);
             doc.setTextColor(0, 0, 0); 
             finalY += 22;
         } else {
-            doc.setFontSize(10);
-            doc.setFont("helvetica", "bold");
-            doc.text(`Total Pagado: ${formatCOP(equipo.precio_venta)}`, 130, finalY + 2);
+            doc.setFontSize(10); doc.setFont("helvetica", "bold");
+            doc.text(`Total Pagado: ${formatCOP(f.precio_total)}`, 130, finalY + 2);
             finalY += 10;
         }
 
-        if (cuotas || valorCuota || frecuencia) {
-            doc.setDrawColor(200, 200, 200);
-            doc.setFillColor(245, 245, 245);
+        if (f.cuotas > 0) {
+            doc.setDrawColor(200, 200, 200); doc.setFillColor(245, 245, 245);
             doc.rect(14, finalY, 182, 12, 'FD'); 
-            
-            doc.setFontSize(9);
-            doc.setTextColor(0, 0, 0);
-            doc.setFont("helvetica", "bold");
+            doc.setFontSize(9); doc.setTextColor(0, 0, 0); doc.setFont("helvetica", "bold");
             doc.text("PLAN DE PAGOS:", 18, finalY + 7);
-            
             doc.setFont("helvetica", "normal");
-            let textoCredito = `N° Cuotas: ${cuotas || 'N/A'}    |    Valor Cuota: ${valorCuota ? '$'+valorCuota : 'N/A'}    |    Frecuencia: ${frecuencia ? 'Cada ' + frecuencia + ' días' : 'N/A'}`;
+            let textoCredito = `N° Cuotas: ${f.cuotas}    |    Valor Cuota: $${f.valor_cuota}    |    Frecuencia: Cada ${f.frecuencia_dias} días`;
             doc.text(textoCredito, 50, finalY + 7);
-            
             finalY += 20;
         } else {
             finalY += 5;
         }
 
-        doc.setFontSize(11);
-        doc.setTextColor(220, 53, 69); 
-        doc.text("TÉRMINOS Y CONDICIONES DE GARANTÍA", 14, finalY);
-        
-        doc.setFontSize(9);
-        doc.setTextColor(80, 80, 80);
+        doc.setFontSize(11); doc.setTextColor(220, 53, 69); doc.text("TÉRMINOS Y CONDICIONES DE GARANTÍA", 14, finalY);
+        doc.setFontSize(9); doc.setTextColor(80, 80, 80);
         const terminos = [
             "1. Garantía válida por un (1) año a partir de la fecha de compra por defectos de fábrica.",
             "2. EXCLUSIONES: La garantía NO cubre daños causados por golpes, humedad, rupturas,",
@@ -889,48 +952,31 @@ function generarFacturaClientePDF(equipo, cliente, cedula, telefono, vendedor, f
         let yPos = finalY + 7;
         terminos.forEach(linea => { doc.text(linea, 14, yPos); yPos += 5; });
 
-        doc.setDrawColor(0, 0, 0);
-        doc.setLineWidth(0.3);
+        doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.3);
+        doc.setFont("times", "italic"); doc.setFontSize(16); doc.setTextColor(0, 0, 150); 
+        doc.text(f.vendedor, 50, yPos + 27, { align: 'center' });
         
-        doc.setFont("times", "italic");
-        doc.setFontSize(16);
-        doc.setTextColor(0, 0, 150); 
-        doc.text(vendedor, 50, yPos + 27, { align: 'center' });
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(10);
-        doc.setTextColor(0, 0, 0);
+        // FIRMA DIGITAL CURSIVA EN PDF
+        doc.setFont("times", "italic"); doc.setFontSize(22); doc.setTextColor(0, 0, 0); 
+        doc.text(f.cliente_nombre, 160, yPos + 22, { align: 'center' });
+
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(0, 0, 0);
         doc.line(20, yPos + 30, 80, yPos + 30);
         doc.text("Firma Vendedor Autorizado", 50, yPos + 35, { align: 'center' });
         doc.text("CELLSHOPING", 50, yPos + 40, { align: 'center' });
 
-        if (firmaClienteBase64) {
-            doc.addImage(firmaClienteBase64, 'JPEG', 130, yPos - 5, 60, 32, 'firma', 'FAST'); 
-        }
         doc.line(130, yPos + 30, 190, yPos + 30);
+        doc.setFont("helvetica", "italic"); doc.setTextColor(150, 150, 150);
+        doc.text("Firma Digital", 160, yPos + 27, { align: 'center' });
+        doc.setTextColor(0, 0, 0);
         doc.text("Firma Cliente / Comprador", 160, yPos + 35, { align: 'center' });
-        doc.setFont("helvetica", "bold");
-        doc.text(cliente, 160, yPos + 40, { align: 'center' }); 
-        doc.setFont("helvetica", "normal");
-        doc.text(`C.C: ${cedula}`, 160, yPos + 45, { align: 'center' }); 
+        doc.setFont("helvetica", "bold"); doc.text(f.cliente_nombre, 160, yPos + 40, { align: 'center' }); 
+        doc.setFont("helvetica", "normal"); doc.text(`C.C: ${f.cliente_cedula}`, 160, yPos + 45, { align: 'center' }); 
 
-        const nombreArchivo = `Factura_${cliente.replace(/ /g, "_")}_${equipo.modelo}.pdf`;
-        const pdfBlob = doc.output('blob');
-        
-        if (navigator.canShare && navigator.canShare({ files: [new File([pdfBlob], nombreArchivo, { type: 'application/pdf' })] })) {
-            const archivoCompartir = new File([pdfBlob], nombreArchivo, { type: 'application/pdf' });
-            navigator.share({
-                title: 'Factura Cellshoping',
-                text: `Hola ${cliente}, adjunto tu factura de compra del ${equipo.modelo}. ¡Gracias por confiar en Cellshoping!`,
-                files: [archivoCompartir]
-            }).catch(err => console.log('Compartir cancelado.'));
-        } else {
-            doc.save(nombreArchivo);
-            const pdfUrl = URL.createObjectURL(pdfBlob);
-            window.open(pdfUrl, '_blank');
-        }
+        const nombreArchivo = `Factura_${f.cliente_nombre.replace(/ /g, "_")}_${f.modelo}.pdf`;
+        doc.save(nombreArchivo);
         
     } catch (error) {
-        console.error("Error crítico generando el PDF:", error);
-        mostrarAlerta('Error del Sistema', 'Ocurrió un error creando el PDF. Revisa los datos de la factura e intenta nuevamente.', 'error');
+        mostrarAlerta('Error del Sistema', 'No se pudo descargar el PDF.', 'error');
     }
-}
+};
