@@ -116,7 +116,7 @@ inventario = inventario.filter(eq => eq && eq.imei);
 ventas = ventas.filter(eq => eq && eq.imei);
 
 // 🚨 AQUÍ PEGAS LA URL DE TU APPS SCRIPT 🚨
-const API_URL = "https://script.google.com/macros/s/AKfycbxdYJoJgN1fA8yJnprN3u5WsiW14xAug3GyfdKAkeD8YjkaS-I52Bp4I0362mNwdRnK6Q/exec"; 
+const API_URL = "https://script.google.com/macros/s/AKfycbxXsEFN-ySxIHBtO_sJk8jnt88uaXNZDOn3KCAOMofopdFmKpf5LrrzHFRMwApP-UcTfw/exec"; 
 
 async function sincronizarDesdeNube() {
     if (!API_URL || API_URL.includes("AQUI_PEGA")) return;
@@ -302,7 +302,12 @@ function renderizarVistas() {
                 <td>${f.cliente_telefono}</td>
                 <td>${f.modelo}<br><small style="color:var(--text-muted)">IMEI: ${f.imei}</small></td>
                 <td style="color: var(--primary-orange);">${f.vendedor}</td>
-                <td><button class="btn-pdf" style="padding: 8px;" onclick="descargarFacturaHistorica(${indexOriginal})" title="Descargar PDF WhatsApp"><i class="fas fa-download"></i></button></td>
+                <td>
+                    <div style="display:flex; gap:5px;">
+                        <button class="btn-pdf" style="padding: 8px; background-color: #28a745;" onclick="descargarFacturaHistorica(${indexOriginal})" title="Descargar PDF WhatsApp"><i class="fas fa-download"></i></button>
+                        <button class="btn-pdf" style="padding: 8px;" onclick="eliminarFactura(${indexOriginal})" title="Eliminar Factura"><i class="fas fa-trash"></i></button>
+                    </div>
+                </td>
             </tr>`;
     });
 }
@@ -716,11 +721,13 @@ if (formFactura) {
         const frecuencia = document.getElementById('factura_frecuencia') ? document.getElementById('factura_frecuencia').value : '';
         const firmaDatos = (canvasFirma && firmaRealizada) ? canvasFirma.toDataURL('image/jpeg', 0.6) : null; 
         
-        // 1. ABRIR VENTANA DE IMPRESIÓN SEGURA
-        imprimirTicketPOS(equipoVendidoEncontrado, nombre, cedula, telefono, vendedor, firmaDatos, cuotas, valorCuota, frecuencia);
+        // Asignamos un ID único a la factura para poder borrarla exactamente después
+        const numeroFactura = "FAC-" + Math.floor(Date.now() / 1000).toString();
+
+        imprimirTicketPOS(equipoVendidoEncontrado, nombre, cedula, telefono, vendedor, firmaDatos, cuotas, valorCuota, frecuencia, numeroFactura);
         
-        // 2. GUARDAR DATOS EN SEGUNDO PLANO
         const nuevaFactura = {
+            id_factura: numeroFactura,
             fecha_factura: new Date().toLocaleDateString('es-CO'),
             cliente_nombre: nombre,
             cliente_cedula: cedula,
@@ -761,8 +768,7 @@ if (formFactura) {
     });
 }
 
-function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaClienteBase64, cuotas, valorCuota, frecuencia) {
-    const numeroFactura = "FAC-" + Math.floor(Date.now() / 10000).toString();
+function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaClienteBase64, cuotas, valorCuota, frecuencia, numeroFactura) {
     const fechaActual = new Date().toLocaleString('es-CO');
     let valorNeto = equipo.saldo_pendiente !== undefined ? equipo.saldo_pendiente : equipo.precio_venta;
 
@@ -770,22 +776,22 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
         ? `<img src="${firmaClienteBase64}" style="max-width: 150px; max-height: 60px; display: block; margin: 0 auto; filter: grayscale(100%);">` 
         : `<div style="font-family: 'Brush Script MT', cursive; font-size: 24px; text-align: center; padding: 10px 0;">${cliente}</div>`;
 
-    // Obtener la ruta de la imagen local para que cargue en la nueva ventana
     let logoRuta = window.location.origin + window.location.pathname.replace('index.html', '') + 'logo.png';
 
+    // APLICACIÓN EXACTA DE DIMENSIONES 80(72.1) x 210mm
     let ticketHTML = `
     <html>
     <head>
         <title>Ticket POS</title>
         <style>
-            @page { margin: 0; size: 80mm auto; }
-            body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #000; width: 75mm; padding: 2mm; margin: 0 auto; background: white; }
+            @page { margin: 0; size: 80mm 210mm; }
+            body { font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #000; width: 72mm; margin: 0 auto; padding: 2mm 0; background: white; }
             .t-center { text-align: center; }
             .t-right { text-align: right; }
             .t-bold { font-weight: bold; }
-            .t-divider { border-top: 1px dashed #000; margin: 8px 0; }
-            table { width: 100%; font-size: 12px; border-collapse: collapse; }
-            td { padding: 3px 0; }
+            .t-divider { border-top: 1px dashed #000; margin: 6px 0; }
+            table { width: 100%; font-size: 11px; border-collapse: collapse; }
+            td { padding: 2px 0; }
         </style>
     </head>
     <body onload="window.print(); window.onafterprint = function(){ window.close(); }">
@@ -853,11 +859,31 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
     </html>
     `;
 
-    // Abre una ventana emergente limpia y lanza la impresión
     let ventanaImpresion = window.open('', '', 'width=400,height=600');
     ventanaImpresion.document.write(ticketHTML);
     ventanaImpresion.document.close();
 }
+
+// ==========================================
+// NUEVO: ELIMINAR FACTURA DEL HISTORIAL
+// ==========================================
+window.eliminarFactura = function(index) {
+    if(!confirm("¿Estás seguro de que deseas eliminar esta factura de forma permanente?")) return;
+    
+    const facturaAEliminar = facturas[index];
+    
+    facturas.splice(index, 1);
+    guardarDatosLocales();
+    renderizarVistas();
+    
+    if(API_URL && !API_URL.includes("AQUI_PEGA")) {
+        fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ accion: 'eliminar_factura', id_factura: facturaAEliminar.id_factura, imei: facturaAEliminar.imei }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        }).catch(err => console.log("Error borrando en nube: ", err));
+    }
+};
 
 // ==========================================
 // DESCARGAR EL PDF (A4) PARA WHATSAPP
@@ -956,7 +982,6 @@ window.descargarFacturaHistorica = function(index) {
         doc.setFont("times", "italic"); doc.setFontSize(16); doc.setTextColor(0, 0, 150); 
         doc.text(f.vendedor, 50, yPos + 27, { align: 'center' });
         
-        // FIRMA DIGITAL CURSIVA EN PDF
         doc.setFont("times", "italic"); doc.setFontSize(22); doc.setTextColor(0, 0, 0); 
         doc.text(f.cliente_nombre, 160, yPos + 22, { align: 'center' });
 
