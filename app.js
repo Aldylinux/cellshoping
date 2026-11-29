@@ -116,7 +116,7 @@ inventario = inventario.filter(eq => eq && eq.imei);
 ventas = ventas.filter(eq => eq && eq.imei);
 
 // 🚨 AQUÍ PEGAS LA URL DE TU APPS SCRIPT 🚨
-const API_URL = "https://script.google.com/macros/s/AKfycbxXsEFN-ySxIHBtO_sJk8jnt88uaXNZDOn3KCAOMofopdFmKpf5LrrzHFRMwApP-UcTfw/exec";"; 
+const API_URL = "https://script.google.com/macros/s/AKfycbxXsEFN-ySxIHBtO_sJk8jnt88uaXNZDOn3KCAOMofopdFmKpf5LrrzHFRMwApP-UcTfw/exec";
 
 async function sincronizarDesdeNube() {
     if (!API_URL || API_URL.includes("AQUI_PEGA")) return;
