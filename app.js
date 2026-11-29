@@ -116,7 +116,7 @@ inventario = inventario.filter(eq => eq && eq.imei);
 ventas = ventas.filter(eq => eq && eq.imei);
 
 // 🚨 AQUÍ PEGAS LA URL DE TU APPS SCRIPT 🚨
-const API_URL = "https://script.google.com/macros/s/AKfycbxXsEFN-ySxIHBtO_sJk8jnt88uaXNZDOn3KCAOMofopdFmKpf5LrrzHFRMwApP-UcTfw/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbwjupLsZimvhXMq-gipQve7R57lSFR6eHkP8OhTM2pgYZTjLJKzrl8v_OKSVBCm-JgSjQ/exec"; 
 
 async function sincronizarDesdeNube() {
     if (!API_URL || API_URL.includes("AQUI_PEGA")) return;
@@ -204,14 +204,18 @@ function renderizarVistas() {
     let totalGananciaCalculado = 0;
     
     ventasFiltradas.forEach(venta => {
-        let valorNetoVenta = venta.saldo_pendiente !== undefined ? venta.saldo_pendiente : venta.precio_venta;
+        // Cálculo Inteligente de Venta Neta protegiendo caja
+        let cuotaReal = venta.cuota_inicial || 0;
+        let cuotaFantasma = venta.cuota_fantasma || 0;
+        let valorNetoVenta = venta.venta_neta !== undefined ? venta.venta_neta : (venta.precio_venta - cuotaFantasma);
         
         totalVentaCalculado += valorNetoVenta;
         totalGananciaCalculado += venta.ganancia;
         
-        let textoAbono = venta.cuota_inicial > 0 
-            ? `<br><small style="color: #666;">Precio Total: ${formatCOP(venta.precio_venta)}<br>Abono: ${formatCOP(venta.cuota_inicial)}</small>` 
-            : '';
+        let textoAbono = `<br><small style="color: #666;">Precio: ${formatCOP(venta.precio_venta)}`;
+        if (cuotaReal > 0) textoAbono += `<br>Abono Real: ${formatCOP(cuotaReal)}`;
+        if (cuotaFantasma > 0) textoAbono += `<br>Fantasma: ${formatCOP(cuotaFantasma)}`;
+        textoAbono += `</small>`;
         
         if(tbodyVentas) tbodyVentas.innerHTML += `
             <tr>
@@ -319,7 +323,6 @@ window.eliminarFactura = function(index) {
     if(!confirm("¿Estás seguro de que deseas eliminar esta factura de forma permanente?")) return;
     
     const facturaAEliminar = facturas[index];
-    
     facturas.splice(index, 1);
     guardarDatosLocales();
     renderizarVistas();
@@ -482,6 +485,7 @@ document.getElementById('buscar_imei').addEventListener('input', function(e) {
     }
 });
 
+// CÁLCULOS MATEMÁTICOS AL GUARDAR LA VENTA
 document.getElementById('form-venta').addEventListener('submit', function(e) {
     e.preventDefault();
     if (!equipoEncontrado) return;
@@ -490,19 +494,27 @@ document.getElementById('form-venta').addEventListener('submit', function(e) {
     const plataformaSeleccionada = document.getElementById('plataforma_venta').value;
     
     const cuotaInput = document.getElementById('cuota_inicial');
-    const cuotaTexto = cuotaInput ? cuotaInput.value : '';
-    const cuotaInicial = cuotaTexto ? limpiarNumero(cuotaTexto) : 0;
-    const saldoPendiente = precioVenta - cuotaInicial;
+    const cuotaInicialReal = cuotaInput && cuotaInput.value ? limpiarNumero(cuotaInput.value) : 0;
+    
+    const fantasmaInput = document.getElementById('cuota_fantasma');
+    const cuotaFantasma = fantasmaInput && fantasmaInput.value ? limpiarNumero(fantasmaInput.value) : 0;
+
+    // Venta Neta no cuenta el abono fantasma
+    const ventaNeta = precioVenta - cuotaFantasma;
+    const saldoPendiente = precioVenta - cuotaInicialReal - cuotaFantasma;
+    const ganancia = ventaNeta - equipoEncontrado.precio_entrada;
     
     const ahora = new Date();
     const nuevaVenta = {
         ...equipoEncontrado,
         fecha_hora_venta: `${ahora.toLocaleDateString('es-CO')} - ${ahora.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}`,
         precio_venta: precioVenta,
-        cuota_inicial: cuotaInicial,
+        cuota_inicial: cuotaInicialReal,
+        cuota_fantasma: cuotaFantasma,
+        venta_neta: ventaNeta,
         saldo_pendiente: saldoPendiente,
         plataforma: plataformaSeleccionada,
-        ganancia: precioVenta - equipoEncontrado.precio_entrada
+        ganancia: ganancia
     };
 
     inventario = inventario.filter(item => item && String(item.imei) !== String(equipoEncontrado.imei));
@@ -602,7 +614,7 @@ window.descargarPDF = function(tipo) {
         let tGanancia = 0;
 
         filas = ventasFiltradasPDF.map(v => {
-            let valorNeto = v.saldo_pendiente !== undefined ? v.saldo_pendiente : v.precio_venta;
+            let valorNeto = v.venta_neta !== undefined ? v.venta_neta : (v.precio_venta - (v.cuota_fantasma || 0));
             tVenta += valorNeto;
             tGanancia += v.ganancia;
             
@@ -677,7 +689,7 @@ window.descargarPDF = function(tipo) {
 };
 
 // ==========================================
-// 9. MÓDULO DE FACTURACIÓN Y COMPARTIR
+// 9. MÓDULO DE FACTURACIÓN (TIRILLA Y PDF)
 // ==========================================
 let equipoVendidoEncontrado = null;
 let firmaRealizada = false; 
@@ -777,6 +789,8 @@ if (formFactura) {
             plataforma: equipoVendidoEncontrado.plataforma || 'Contado',
             precio_total: equipoVendidoEncontrado.precio_venta,
             cuota_inicial: equipoVendidoEncontrado.cuota_inicial || 0,
+            cuota_fantasma: equipoVendidoEncontrado.cuota_fantasma || 0,
+            venta_neta: equipoVendidoEncontrado.venta_neta !== undefined ? equipoVendidoEncontrado.venta_neta : (equipoVendidoEncontrado.precio_venta - (equipoVendidoEncontrado.cuota_fantasma || 0)),
             saldo_pendiente: equipoVendidoEncontrado.saldo_pendiente !== undefined ? equipoVendidoEncontrado.saldo_pendiente : equipoVendidoEncontrado.precio_venta,
             cuotas: cuotas || 0,
             valor_cuota: valorCuota || 0,
@@ -809,9 +823,13 @@ if (formFactura) {
 
 function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaClienteBase64, cuotas, valorCuota, frecuencia, numeroFactura) {
     const fechaActual = new Date().toLocaleString('es-CO');
-    let valorNeto = equipo.saldo_pendiente !== undefined ? equipo.saldo_pendiente : equipo.precio_venta;
+    
+    // SUMAMOS LO REAL + LO FANTASMA PARA QUE EL CLIENTE VEA SU ABONO COMPLETO ACORDE AL CONTRATO
+    let cuotaR = equipo.cuota_inicial || 0;
+    let cuotaF = equipo.cuota_fantasma || 0;
+    let abonoMostrar = cuotaR + cuotaF;
+    let saldoMostrar = equipo.precio_venta - abonoMostrar;
 
-    // Ajustamos la firma cursiva para que sea un poco más pequeña
     let firmaHTML = firmaClienteBase64 
         ? `<img src="${firmaClienteBase64}" style="max-width: 150px; max-height: 60px; display: block; margin: 0 auto; filter: grayscale(100%);">` 
         : `<div style="font-family: 'Brush Script MT', cursive; font-size: 20px; text-align: center; padding: 5px 0;">${cliente}</div>`;
@@ -819,7 +837,6 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
     let logoRuta = window.location.origin + window.location.pathname.replace('index.html', '') + 'logo.png';
 
     // APLICACIÓN EXACTA DE DIMENSIONES 80(72.1) x 210mm
-    // Modificamos padding, margenes y alineación de la tabla de cobro para evitar el corte derecho
     let ticketHTML = `
     <html>
     <head>
@@ -837,7 +854,6 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
             .t-bold { font-weight: bold; }
             .t-divider { border-top: 1px dashed #000; margin: 6px 0; }
             table { width: 100%; font-size: 11px; border-collapse: collapse; }
-            /* Ajustamos el padding de la tabla para que no se pegue al borde derecho */
             td { padding: 2px 2px 2px 0; }
             .td-value { text-align: right; white-space: nowrap; }
         </style>
@@ -867,9 +883,9 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
         <div class="t-divider"></div>
         <table>
             <tr><td class="t-left">TOTAL:</td><td class="td-value">${formatCOP(equipo.precio_venta)}</td></tr>
-            ${equipo.cuota_inicial > 0 ? `
-            <tr><td class="t-left">ABONO:</td><td class="td-value">${formatCOP(equipo.cuota_inicial)}</td></tr>
-            <tr><td class="t-left t-bold">SALDO:</td><td class="td-value t-bold">${formatCOP(valorNeto)}</td></tr>` : ''}
+            ${abonoMostrar > 0 ? `
+            <tr><td class="t-left">ABONO:</td><td class="td-value">${formatCOP(abonoMostrar)}</td></tr>
+            <tr><td class="t-left t-bold">SALDO:</td><td class="td-value t-bold">${formatCOP(saldoMostrar)}</td></tr>` : ''}
             <tr><td class="t-left">MÉTODO:</td><td class="td-value">${equipo.plataforma || 'Contado'}</td></tr>
         </table>
     `;
@@ -884,7 +900,6 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
         `;
     }
 
-    // Texto de garantía resumido en un solo párrafo para ahorrar papel
     ticketHTML += `
         <div class="t-divider"></div>
         <div style="font-size: 10px; text-align: justify;">
@@ -963,12 +978,18 @@ window.descargarFacturaHistorica = function(index) {
 
         let finalY = doc.lastAutoTable.finalY + 5;
 
-        if (f.cuota_inicial > 0) {
+        // CALCULAMOS EL ABONO SUMADO PARA EL PDF TAMBIÉN
+        let cuotaR = f.cuota_inicial || 0;
+        let cuotaF = f.cuota_fantasma || 0;
+        let abonoMostrar = cuotaR + cuotaF;
+        let saldoMostrar = f.precio_total - abonoMostrar;
+
+        if (abonoMostrar > 0) {
             doc.setFontSize(10); doc.setFont("helvetica", "bold");
             doc.text(`Valor Total: ${formatCOP(f.precio_total)}`, 130, finalY + 2);
-            doc.text(`Cuota Inicial (Abono): ${formatCOP(f.cuota_inicial)}`, 130, finalY + 8);
+            doc.text(`Cuota Inicial (Abono): ${formatCOP(abonoMostrar)}`, 130, finalY + 8);
             doc.setTextColor(220, 53, 69); 
-            doc.text(`Saldo a Financiar: ${formatCOP(f.saldo_pendiente)}`, 130, finalY + 14);
+            doc.text(`Saldo a Financiar: ${formatCOP(saldoMostrar)}`, 130, finalY + 14);
             doc.setTextColor(0, 0, 0); 
             finalY += 22;
         } else {
@@ -1007,7 +1028,6 @@ window.descargarFacturaHistorica = function(index) {
         doc.setFont("times", "italic"); doc.setFontSize(16); doc.setTextColor(0, 0, 150); 
         doc.text(f.vendedor, 50, yPos + 27, { align: 'center' });
         
-        // FIRMA DIGITAL CURSIVA EN PDF
         doc.setFont("times", "italic"); doc.setFontSize(22); doc.setTextColor(0, 0, 0); 
         doc.text(f.cliente_nombre, 160, yPos + 22, { align: 'center' });
 

@@ -134,11 +134,15 @@
                     <div class="row">
                         <div class="input-group">
                             <label>Precio Final Venta (COP)</label>
-                            <input type="text" id="precio_venta" placeholder="Ej: 1.100.000" oninput="formatearMoneda(this)" required>
+                            <input type="text" id="precio_venta" placeholder="Ej: 1.000.000" oninput="formatearMoneda(this)" required>
                         </div>
                         <div class="input-group">
-                            <label>Cuota Inicial / Abono</label>
-                            <input type="text" id="cuota_inicial" placeholder="Ej: 300.000 (Opcional)" oninput="formatearMoneda(this)">
+                            <label>Abono REAL (Efectivo)</label>
+                            <input type="text" id="cuota_inicial" placeholder="Lo que da el cliente" oninput="formatearMoneda(this)">
+                        </div>
+                        <div class="input-group">
+                            <label>Abono FANTASMA</label>
+                            <input type="text" id="cuota_fantasma" placeholder="Ej: 383.150" oninput="formatearMoneda(this)" style="border-color: #dc3545;">
                         </div>
                     </div>
 
@@ -233,7 +237,6 @@
                             <input type="text" id="factura_valor_cuota" placeholder="Ej: 150.000" oninput="formatearMoneda(this)">
                         </div>
                         <div class="input-group">
-                            <!-- CAMBIO: Frecuencia fija a 15 días, eliminando las otras opciones -->
                             <label>Frecuencia</label>
                             <select id="factura_frecuencia" style="background-color: var(--card-bg); color: var(--text-light); pointer-events: none;">
                                 <option value="15" selected>15 Días (Quincenal)</option>
@@ -270,7 +273,6 @@
                     <h3 style="margin:0; border:none; padding:0;">Historial de Facturas Generadas</h3>
                     <div style="display: flex; gap: 10px; align-items: center;">
                         <select id="filtro-mes-facturas" onchange="renderizarVistas()" style="padding: 8px 12px; border: 1px solid var(--primary-orange); border-radius: 6px; cursor: pointer; font-weight: bold; width: auto; font-size: 14px;">
-                            <!-- Opciones generadas automáticamente -->
                         </select>
                         <button class="btn-pdf" onclick="descargarPDF('facturas')"><i class="fas fa-file-pdf"></i> PDF Global</button>
                     </div>
@@ -311,6 +313,6 @@
     <script src="https://unpkg.com/html5-qrcode"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-    <script src="app.js?v=102"></script>
+    <script src="app.js?v=103"></script>
 </body>
 </html>
