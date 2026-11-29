@@ -21,7 +21,7 @@
     </div>
 
     <div class="mobile-header">
-        <div class="logo-mobile">Cellshoping</div>
+        <div class="logo-mobile" onclick="location.reload()" style="cursor: pointer;" title="Actualizar aplicación">Cellshoping</div>
         <button id="menu-toggle" class="hamburger-btn"><i class="fas fa-bars"></i></button>
     </div>
     <div id="mobile-overlay" class="overlay"></div>
@@ -29,7 +29,7 @@
     <div class="bg-logo"><img src="logo.png" alt="Cellshoping Fondo"></div>
 
     <div class="sidebar">
-        <div class="logo-container">
+        <div class="logo-container" onclick="location.reload()" style="cursor: pointer;" title="Actualizar aplicación">
             <h2>Cellshoping</h2><p>Control de Equipos</p>
         </div>
         <nav>
@@ -146,7 +146,7 @@
                         </div>
                     </div>
 
-                    <button type="submit" class="btn-primary" id="btn-confirmar-venta" disabled>Confirmar Venta</button>
+                    <button type="submit" class="btn-primary" id="btn-confirm-venta" disabled>Confirmar Venta</button>
                 </form>
             </div>
         </section>
@@ -309,10 +309,23 @@
         </div>
     </div>
 
+    <!-- NUEVO: MODAL DE CONFIRMACIÓN (ELIMINAR) -->
+    <div id="custom-confirm" class="modal">
+        <div class="modal-content alert-content">
+            <div class="alert-icon" style="color: var(--primary-orange);"><i class="fas fa-question-circle"></i></div>
+            <h3 id="confirm-title" style="color: var(--primary-orange); margin-bottom: 10px;">Confirmar</h3>
+            <p id="confirm-message">¿Estás seguro?</p>
+            <div class="row" style="margin-top: 25px; gap: 15px;">
+                <button class="btn-primary" id="btn-confirm-cancel" style="background-color: #333333; margin-top: 0;">Cancelar</button>
+                <button class="btn-primary" id="btn-confirm-accept" style="background-color: #dc3545; margin-top: 0;">Eliminar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Librerías limpias -->
     <script src="https://unpkg.com/html5-qrcode"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-    <script src="app.js?v=103"></script>
+    <script src="app.js?v=110"></script>
 </body>
 </html>

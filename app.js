@@ -1,5 +1,5 @@
 // ==========================================
-// 1. ALERTAS PERSONALIZADAS Y FORMATOS
+// 1. ALERTAS Y CONFIRMACIONES PERSONALIZADAS
 // ==========================================
 window.mostrarAlerta = function(titulo, mensaje, tipo = 'error') {
     const modal = document.getElementById('custom-alert');
@@ -27,6 +27,27 @@ window.mostrarAlerta = function(titulo, mensaje, tipo = 'error') {
 
 window.cerrarAlerta = function() {
     document.getElementById('custom-alert').style.display = 'none';
+};
+
+// NUEVO: Cuadro de diálogo bonito para reemplazar window.confirm
+window.mostrarConfirmacion = function(titulo, mensaje, callbackAccept) {
+    const modal = document.getElementById('custom-confirm');
+    document.getElementById('confirm-title').innerText = titulo;
+    document.getElementById('confirm-message').innerText = mensaje;
+    
+    const btnAccept = document.getElementById('btn-confirm-accept');
+    const btnCancel = document.getElementById('btn-confirm-cancel');
+    
+    btnAccept.onclick = function() {
+        modal.style.display = 'none';
+        callbackAccept(); // Ejecuta la orden de borrar si da Aceptar
+    };
+    
+    btnCancel.onclick = function() {
+        modal.style.display = 'none'; // Solo cierra si da Cancelar
+    };
+    
+    modal.style.display = 'block';
 };
 
 window.formatearMoneda = function(input) {
@@ -204,17 +225,14 @@ function renderizarVistas() {
     let totalGananciaCalculado = 0;
     
     ventasFiltradas.forEach(venta => {
-        // Cálculo Inteligente de Venta Neta protegiendo caja
-        let cuotaReal = venta.cuota_inicial || 0;
-        let cuotaFantasma = venta.cuota_fantasma || 0;
-        let valorNetoVenta = venta.venta_neta !== undefined ? venta.venta_neta : (venta.precio_venta - cuotaFantasma);
+        let valorNetoVenta = venta.venta_neta !== undefined ? venta.venta_neta : (venta.precio_venta - (venta.cuota_fantasma || 0));
         
         totalVentaCalculado += valorNetoVenta;
         totalGananciaCalculado += venta.ganancia;
         
         let textoAbono = `<br><small style="color: #666;">Precio: ${formatCOP(venta.precio_venta)}`;
-        if (cuotaReal > 0) textoAbono += `<br>Abono Real: ${formatCOP(cuotaReal)}`;
-        if (cuotaFantasma > 0) textoAbono += `<br>Fantasma: ${formatCOP(cuotaFantasma)}`;
+        if (venta.cuota_inicial > 0) textoAbono += `<br>Abono Real: ${formatCOP(venta.cuota_inicial)}`;
+        if (venta.cuota_fantasma > 0) textoAbono += `<br>Fantasma: ${formatCOP(venta.cuota_fantasma)}`;
         textoAbono += `</small>`;
         
         if(tbodyVentas) tbodyVentas.innerHTML += `
@@ -317,23 +335,27 @@ function renderizarVistas() {
 }
 
 // ==========================================
-// NUEVO: ELIMINAR FACTURA DEL HISTORIAL
+// NUEVO: ELIMINAR FACTURA DEL HISTORIAL CON CUADRO BONITO
 // ==========================================
 window.eliminarFactura = function(index) {
-    if(!confirm("¿Estás seguro de que deseas eliminar esta factura de forma permanente?")) return;
-    
-    const facturaAEliminar = facturas[index];
-    facturas.splice(index, 1);
-    guardarDatosLocales();
-    renderizarVistas();
-    
-    if(API_URL && !API_URL.includes("AQUI_PEGA")) {
-        fetch(API_URL, {
-            method: 'POST',
-            body: JSON.stringify({ accion: 'eliminar_factura', id_factura: facturaAEliminar.id_factura, imei: facturaAEliminar.imei }),
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-        }).catch(err => console.log("Error borrando en nube: ", err));
-    }
+    mostrarConfirmacion(
+        "Eliminar Factura", 
+        "¿Estás seguro de que deseas eliminar esta factura de forma permanente? Esta acción no se puede deshacer.", 
+        function() {
+            const facturaAEliminar = facturas[index];
+            facturas.splice(index, 1);
+            guardarDatosLocales();
+            renderizarVistas();
+            
+            if(API_URL && !API_URL.includes("AQUI_PEGA")) {
+                fetch(API_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({ accion: 'eliminar_factura', id_factura: facturaAEliminar.id_factura, imei: facturaAEliminar.imei }),
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+                }).catch(err => console.log("Error borrando en nube: ", err));
+            }
+        }
+    );
 };
 
 // ==========================================
@@ -485,7 +507,6 @@ document.getElementById('buscar_imei').addEventListener('input', function(e) {
     }
 });
 
-// CÁLCULOS MATEMÁTICOS AL GUARDAR LA VENTA
 document.getElementById('form-venta').addEventListener('submit', function(e) {
     e.preventDefault();
     if (!equipoEncontrado) return;
@@ -499,7 +520,6 @@ document.getElementById('form-venta').addEventListener('submit', function(e) {
     const fantasmaInput = document.getElementById('cuota_fantasma');
     const cuotaFantasma = fantasmaInput && fantasmaInput.value ? limpiarNumero(fantasmaInput.value) : 0;
 
-    // Venta Neta no cuenta el abono fantasma
     const ventaNeta = precioVenta - cuotaFantasma;
     const saldoPendiente = precioVenta - cuotaInicialReal - cuotaFantasma;
     const ganancia = ventaNeta - equipoEncontrado.precio_entrada;
@@ -689,7 +709,7 @@ window.descargarPDF = function(tipo) {
 };
 
 // ==========================================
-// 9. MÓDULO DE FACTURACIÓN (TIRILLA Y PDF)
+// 9. MÓDULO DE FACTURACIÓN Y COMPARTIR
 // ==========================================
 let equipoVendidoEncontrado = null;
 let firmaRealizada = false; 
@@ -824,7 +844,6 @@ if (formFactura) {
 function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaClienteBase64, cuotas, valorCuota, frecuencia, numeroFactura) {
     const fechaActual = new Date().toLocaleString('es-CO');
     
-    // SUMAMOS LO REAL + LO FANTASMA PARA QUE EL CLIENTE VEA SU ABONO COMPLETO ACORDE AL CONTRATO
     let cuotaR = equipo.cuota_inicial || 0;
     let cuotaF = equipo.cuota_fantasma || 0;
     let abonoMostrar = cuotaR + cuotaF;
@@ -836,7 +855,6 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
 
     let logoRuta = window.location.origin + window.location.pathname.replace('index.html', '') + 'logo.png';
 
-    // APLICACIÓN EXACTA DE DIMENSIONES 80(72.1) x 210mm
     let ticketHTML = `
     <html>
     <head>
@@ -978,7 +996,6 @@ window.descargarFacturaHistorica = function(index) {
 
         let finalY = doc.lastAutoTable.finalY + 5;
 
-        // CALCULAMOS EL ABONO SUMADO PARA EL PDF TAMBIÉN
         let cuotaR = f.cuota_inicial || 0;
         let cuotaF = f.cuota_fantasma || 0;
         let abonoMostrar = cuotaR + cuotaF;
