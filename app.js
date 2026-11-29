@@ -116,7 +116,7 @@ inventario = inventario.filter(eq => eq && eq.imei);
 ventas = ventas.filter(eq => eq && eq.imei);
 
 // 🚨 AQUÍ PEGAS LA URL DE TU APPS SCRIPT 🚨
-const API_URL = "https://script.google.com/macros/s/AKfycbxXsEFN-ySxIHBtO_sJk8jnt88uaXNZDOn3KCAOMofopdFmKpf5LrrzHFRMwApP-UcTfw/exec"; 
+const API_URL = "https://script.google.com/macros/s/AKfycbxXsEFN-ySxIHBtO_sJk8jnt88uaXNZDOn3KCAOMofopdFmKpf5LrrzHFRMwApP-UcTfw/exec";"; 
 
 async function sincronizarDesdeNube() {
     if (!API_URL || API_URL.includes("AQUI_PEGA")) return;
@@ -311,6 +311,27 @@ function renderizarVistas() {
             </tr>`;
     });
 }
+
+// ==========================================
+// NUEVO: ELIMINAR FACTURA DEL HISTORIAL
+// ==========================================
+window.eliminarFactura = function(index) {
+    if(!confirm("¿Estás seguro de que deseas eliminar esta factura de forma permanente?")) return;
+    
+    const facturaAEliminar = facturas[index];
+    
+    facturas.splice(index, 1);
+    guardarDatosLocales();
+    renderizarVistas();
+    
+    if(API_URL && !API_URL.includes("AQUI_PEGA")) {
+        fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ accion: 'eliminar_factura', id_factura: facturaAEliminar.id_factura, imei: facturaAEliminar.imei }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        }).catch(err => console.log("Error borrando en nube: ", err));
+    }
+};
 
 // ==========================================
 // 4. AUTOCOMPLETADO IMEI Y PREVENCIÓN DE DUPLICADOS
@@ -601,6 +622,25 @@ window.descargarPDF = function(tipo) {
         filas = registroHistorico.map(eq => [
             limpiarFecha(eq.fecha), eq.imei, eq.modelo, `${eq.ram} / ${eq.rom}`, formatCOP(eq.precio_entrada)
         ]);
+    } else if (tipo === 'facturas') {
+        titulo = "Historial de Facturas - Cellshoping";
+        columnas = ["Fecha", "Cliente", "Cédula", "Teléfono", "Equipo / IMEI", "Vendedor"];
+        
+        const selectMes = document.getElementById('filtro-mes-facturas');
+        const mesFiltro = selectMes ? selectMes.value : 'todos';
+        
+        const filtradasPDF = facturas.filter(f => {
+            if(!f || !f.cliente_nombre) return false;
+            if (mesFiltro === 'todos') return true;
+            const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+            if(match) return `${match[2].padStart(2, '0')}/${match[3]}` === mesFiltro;
+            return true;
+        });
+
+        filas = filtradasPDF.map(f => [
+            limpiarFecha(f.fecha_factura), f.cliente_nombre, f.cliente_cedula, f.cliente_telefono, 
+            `${f.modelo}\n(${f.imei})`, f.vendedor
+        ]);
     }
 
     doc.setFontSize(18);
@@ -637,7 +677,7 @@ window.descargarPDF = function(tipo) {
 };
 
 // ==========================================
-// 9. MÓDULO DE FACTURACIÓN (TIRILLA Y PDF)
+// 9. MÓDULO DE FACTURACIÓN Y COMPARTIR
 // ==========================================
 let equipoVendidoEncontrado = null;
 let firmaRealizada = false; 
@@ -721,7 +761,6 @@ if (formFactura) {
         const frecuencia = document.getElementById('factura_frecuencia') ? document.getElementById('factura_frecuencia').value : '';
         const firmaDatos = (canvasFirma && firmaRealizada) ? canvasFirma.toDataURL('image/jpeg', 0.6) : null; 
         
-        // Asignamos un ID único a la factura para poder borrarla exactamente después
         const numeroFactura = "FAC-" + Math.floor(Date.now() / 1000).toString();
 
         imprimirTicketPOS(equipoVendidoEncontrado, nombre, cedula, telefono, vendedor, firmaDatos, cuotas, valorCuota, frecuencia, numeroFactura);
@@ -772,26 +811,35 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
     const fechaActual = new Date().toLocaleString('es-CO');
     let valorNeto = equipo.saldo_pendiente !== undefined ? equipo.saldo_pendiente : equipo.precio_venta;
 
+    // Ajustamos la firma cursiva para que sea un poco más pequeña
     let firmaHTML = firmaClienteBase64 
         ? `<img src="${firmaClienteBase64}" style="max-width: 150px; max-height: 60px; display: block; margin: 0 auto; filter: grayscale(100%);">` 
-        : `<div style="font-family: 'Brush Script MT', cursive; font-size: 24px; text-align: center; padding: 10px 0;">${cliente}</div>`;
+        : `<div style="font-family: 'Brush Script MT', cursive; font-size: 20px; text-align: center; padding: 5px 0;">${cliente}</div>`;
 
     let logoRuta = window.location.origin + window.location.pathname.replace('index.html', '') + 'logo.png';
 
     // APLICACIÓN EXACTA DE DIMENSIONES 80(72.1) x 210mm
+    // Modificamos padding, margenes y alineación de la tabla de cobro para evitar el corte derecho
     let ticketHTML = `
     <html>
     <head>
         <title>Ticket POS</title>
         <style>
             @page { margin: 0; size: 80mm 210mm; }
-            body { font-family: 'Courier New', Courier, monospace; font-size: 11px; color: #000; width: 72mm; margin: 0 auto; padding: 2mm 0; background: white; }
+            body { 
+                font-family: 'Courier New', Courier, monospace; 
+                font-size: 11px; color: #000; 
+                width: 72mm; margin: 0; padding: 2mm 0; 
+                background: white; 
+            }
             .t-center { text-align: center; }
-            .t-right { text-align: right; }
+            .t-left { text-align: left; }
             .t-bold { font-weight: bold; }
             .t-divider { border-top: 1px dashed #000; margin: 6px 0; }
             table { width: 100%; font-size: 11px; border-collapse: collapse; }
-            td { padding: 2px 0; }
+            /* Ajustamos el padding de la tabla para que no se pegue al borde derecho */
+            td { padding: 2px 2px 2px 0; }
+            .td-value { text-align: right; white-space: nowrap; }
         </style>
     </head>
     <body onload="window.print(); window.onafterprint = function(){ window.close(); }">
@@ -818,11 +866,11 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
         <div>IMEI: ${equipo.imei}</div>
         <div class="t-divider"></div>
         <table>
-            <tr><td>TOTAL:</td><td class="t-right">${formatCOP(equipo.precio_venta)}</td></tr>
+            <tr><td class="t-left">TOTAL:</td><td class="td-value">${formatCOP(equipo.precio_venta)}</td></tr>
             ${equipo.cuota_inicial > 0 ? `
-            <tr><td>ABONO:</td><td class="t-right">${formatCOP(equipo.cuota_inicial)}</td></tr>
-            <tr><td class="t-bold">SALDO:</td><td class="t-right t-bold">${formatCOP(valorNeto)}</td></tr>` : ''}
-            <tr><td>MÉTODO:</td><td class="t-right">${equipo.plataforma || 'Contado'}</td></tr>
+            <tr><td class="t-left">ABONO:</td><td class="td-value">${formatCOP(equipo.cuota_inicial)}</td></tr>
+            <tr><td class="t-left t-bold">SALDO:</td><td class="td-value t-bold">${formatCOP(valorNeto)}</td></tr>` : ''}
+            <tr><td class="t-left">MÉTODO:</td><td class="td-value">${equipo.plataforma || 'Contado'}</td></tr>
         </table>
     `;
 
@@ -836,23 +884,21 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
         `;
     }
 
+    // Texto de garantía resumido en un solo párrafo para ahorrar papel
     ticketHTML += `
         <div class="t-divider"></div>
         <div style="font-size: 10px; text-align: justify;">
             <div class="t-center t-bold" style="margin-bottom: 3px;">TÉRMINOS DE GARANTÍA</div>
-            1. Garantía 1 año por defectos de fábrica.<br>
-            2. NO CUBRE: Golpes, humedad, display roto o mala manipulación.<br>
-            3. Presentar caja y factura.<br>
-            4. Registrar IMEI en 20 días hábiles.
+            Garantía 1 año por defectos de fábrica. NO CUBRE: Golpes, humedad, display roto o mala manipulación. Presentar caja original y factura. Registrar IMEI en 20 días hábiles.
         </div>
         <div class="t-divider"></div>
-        <div class="t-center" style="margin-top: 20px;">
+        <div class="t-center" style="margin-top: 15px;">
             ${firmaHTML}
             <div style="border-top: 1px solid #000; width: 80%; margin: 0 auto;"></div>
             <div style="margin-top: 3px;">Firma Cliente / Comprador</div>
             <div>CC: ${cedula}</div>
         </div>
-        <div class="t-center t-bold" style="margin-top: 20px; font-size: 14px;">
+        <div class="t-center t-bold" style="margin-top: 15px; font-size: 14px;">
             ¡GRACIAS POR SU COMPRA!
         </div>
     </body>
@@ -863,27 +909,6 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
     ventanaImpresion.document.write(ticketHTML);
     ventanaImpresion.document.close();
 }
-
-// ==========================================
-// NUEVO: ELIMINAR FACTURA DEL HISTORIAL
-// ==========================================
-window.eliminarFactura = function(index) {
-    if(!confirm("¿Estás seguro de que deseas eliminar esta factura de forma permanente?")) return;
-    
-    const facturaAEliminar = facturas[index];
-    
-    facturas.splice(index, 1);
-    guardarDatosLocales();
-    renderizarVistas();
-    
-    if(API_URL && !API_URL.includes("AQUI_PEGA")) {
-        fetch(API_URL, {
-            method: 'POST',
-            body: JSON.stringify({ accion: 'eliminar_factura', id_factura: facturaAEliminar.id_factura, imei: facturaAEliminar.imei }),
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-        }).catch(err => console.log("Error borrando en nube: ", err));
-    }
-};
 
 // ==========================================
 // DESCARGAR EL PDF (A4) PARA WHATSAPP
@@ -982,6 +1007,7 @@ window.descargarFacturaHistorica = function(index) {
         doc.setFont("times", "italic"); doc.setFontSize(16); doc.setTextColor(0, 0, 150); 
         doc.text(f.vendedor, 50, yPos + 27, { align: 'center' });
         
+        // FIRMA DIGITAL CURSIVA EN PDF
         doc.setFont("times", "italic"); doc.setFontSize(22); doc.setTextColor(0, 0, 0); 
         doc.text(f.cliente_nombre, 160, yPos + 22, { align: 'center' });
 
