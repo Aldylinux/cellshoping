@@ -126,11 +126,30 @@
 
                     <div class="input-group">
                         <label>Plataforma de Pago / Crédito</label>
-                        <select id="plataforma_venta" required>
-                            <option value="Contado" selected>💰 Contado</option>
-                            <option value="Aló Crédit">📱 Aló Crédit</option>
-                            <option value="PayJoy">📱 PayJoy</option>
-                        </select>
+                        <div class="custom-select" id="custom-select-plataforma">
+                            <input type="hidden" id="plataforma_venta" value="Contado" required>
+                            <button type="button" class="custom-select-trigger" onclick="toggleSelectPlataforma()">
+                                <span class="select-opcion-contenido" id="plataforma-seleccionada">
+                                    <img src="logo-contado.png" alt="Contado" class="select-logo-img">
+                                    <span>Contado</span>
+                                </span>
+                                <i class="fas fa-chevron-down select-arrow"></i>
+                            </button>
+                            <div class="custom-select-options" id="opciones-plataforma">
+                                <div class="custom-option selected" data-value="Contado" data-img="logo-contado.png" onclick="seleccionarPlataforma(this)">
+                                    <img src="logo-contado.png" alt="Contado" class="select-logo-img">
+                                    <span>Contado</span>
+                                </div>
+                                <div class="custom-option" data-value="Aló Crédit" data-img="logo-alo.png" onclick="seleccionarPlataforma(this)">
+                                    <img src="logo-alo.png" alt="Aló Crédit" class="select-logo-img">
+                                    <span>Aló Crédit</span>
+                                </div>
+                                <div class="custom-option" data-value="PayJoy" data-img="logo-payjoy.png" onclick="seleccionarPlataforma(this)">
+                                    <img src="logo-payjoy.png" alt="PayJoy" class="select-logo-img">
+                                    <span>PayJoy</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="row">

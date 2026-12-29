@@ -1182,3 +1182,50 @@ window.descargarFacturaHistorica = function(index) {
         mostrarAlerta('Error del Sistema', 'No se pudo descargar el PDF.', 'error');
     }
 };
+
+// ==========================================
+// 10. SELECTOR PERSONALIZADO DE PLATAFORMA
+// ==========================================
+window.toggleSelectPlataforma = function() {
+    const selectBox = document.getElementById('custom-select-plataforma');
+    if (selectBox) selectBox.classList.toggle('open');
+};
+
+window.seleccionarPlataforma = function(opcion) {
+    const valor = opcion.dataset.value;
+    const img = opcion.dataset.img;
+    const inputOculto = document.getElementById('plataforma_venta');
+    const vistaActual = document.getElementById('plataforma-seleccionada');
+    const selectBox = document.getElementById('custom-select-plataforma');
+
+    if (inputOculto) inputOculto.value = valor;
+    if (vistaActual) {
+        vistaActual.innerHTML = `<img src="${img}" alt="${valor}" class="select-logo-img"><span>${valor}</span>`;
+    }
+
+    document.querySelectorAll('#opciones-plataforma .custom-option').forEach(el => el.classList.remove('selected'));
+    opcion.classList.add('selected');
+
+    if (selectBox) selectBox.classList.remove('open');
+};
+
+window.resetearSelectPlataforma = function() {
+    const primeraOpcion = document.querySelector('#opciones-plataforma .custom-option[data-value="Contado"]');
+    if (primeraOpcion) seleccionarPlataforma(primeraOpcion);
+};
+
+// Cierra el desplegable si se toca fuera de él
+document.addEventListener('click', function(e) {
+    const selectBox = document.getElementById('custom-select-plataforma');
+    if (selectBox && !selectBox.contains(e.target)) {
+        selectBox.classList.remove('open');
+    }
+});
+
+// Vuelve visualmente a "Contado" cuando se limpia el formulario de venta
+const formVentaReset = document.getElementById('form-venta');
+if (formVentaReset) {
+    formVentaReset.addEventListener('reset', () => {
+        setTimeout(resetearSelectPlataforma, 0);
+    });
+}
