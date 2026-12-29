@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tecnoaldy-v3';
+const CACHE_NAME = 'tecnoaldy-v6';
 
 self.addEventListener('install', event => {
   self.skipWaiting(); // Obliga a instalarse de inmediato

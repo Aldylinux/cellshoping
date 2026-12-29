@@ -37,6 +37,42 @@ window.formatearMoneda = function(input) {
 const limpiarNumero = (texto) => parseInt(texto.replace(/\./g, '')) || 0;
 const limpiarFecha = (fecha) => fecha ? fecha.split('T')[0] : '';
 
+// Normaliza texto para comparar plataformas sin líos de tildes o mayúsculas
+function normalizarTexto(texto) {
+    return String(texto || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+}
+
+function coincidePlataforma(plataformaVenta, filtro) {
+    if (!filtro || filtro === 'todas') return true;
+    const plat = normalizarTexto(plataformaVenta);
+    const fil = normalizarTexto(filtro);
+
+    if (fil.includes('payjoy')) return plat.includes('payjoy');
+    if (fil.includes('alo')) return plat.includes('alo');
+    if (fil.includes('contado')) return plat.includes('contado') || plat === '';
+    return plat === fil;
+}
+
+// Extrae MM/YYYY tanto de fechas DD/MM/YYYY como YYYY-MM-DD
+function obtenerMesAnio(fechaTexto) {
+    if (!fechaTexto) return null;
+    const str = String(fechaTexto);
+    const matchDMY = str.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (matchDMY) return `${matchDMY[2].padStart(2, '0')}/${matchDMY[3]}`;
+    const matchYMD = str.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (matchYMD) return `${matchYMD[2].padStart(2, '0')}/${matchYMD[1]}`;
+    return null;
+}
+
+function ordenarMesesDesc(a, b) {
+    const [mA, yA] = a.split('/').map(Number);
+    const [mB, yB] = b.split('/').map(Number);
+    return (yB * 12 + mB) - (yA * 12 + mA);
+}
 
 // ==========================================
 // 2. REGISTRO PWA Y MENÚS
@@ -102,6 +138,26 @@ let ventas = [];
 let registroHistorico = [];
 let facturas = []; 
 let equipoEncontrado = null; 
+let filtroPlataformaActual = 'todas';
+
+window.filtrarPlataforma = function(plataforma, boton) {
+    const contenedor = document.getElementById('filtros-plataforma');
+    const botones = document.querySelectorAll('.btn-logo-filtro');
+
+    if (filtroPlataformaActual === plataforma) {
+        // Segundo clic sobre la misma bolita: desactiva el filtro
+        filtroPlataformaActual = 'todas';
+        botones.forEach(b => b.classList.remove('activo'));
+        if (contenedor) contenedor.classList.remove('con-filtro');
+    } else {
+        filtroPlataformaActual = plataforma;
+        botones.forEach(b => b.classList.remove('activo'));
+        if (boton) boton.classList.add('activo');
+        if (contenedor) contenedor.classList.add('con-filtro');
+    }
+
+    renderizarVistas();
+};
 
 try {
     inventario = JSON.parse(localStorage.getItem('cellshopping_inventario')) || [];
@@ -115,16 +171,30 @@ try {
 inventario = inventario.filter(eq => eq && eq.imei);
 ventas = ventas.filter(eq => eq && eq.imei);
 
-// 🚨 AQUÍ PEGAS LA URL DE TU APPS SCRIPT 🚨
-const API_URL = "https://script.google.com/macros/s/AKfycbzOMAycxRHkn2xTpEFkrAER3-U09R18oK8-h9n3VyWLXKtn9_q6wNt7Tpo_lBOoNS76ow/exec"; 
+// 🚨 URL DE TU APPS SCRIPT 🚨
+const API_URL = "https://script.google.com/macros/s/AKfycby6h3bkCQ-RrXXyqcXBoAjPoNSVSg5Wh3D9g5Dev3YzptrleNiixZN5MyOjZ243QEQ_Eg/exec";
 
 async function sincronizarDesdeNube() {
     if (!API_URL || API_URL.includes("AQUI_PEGA")) return;
     try {
+        const estadosLocalesPago = {};
+        ventas.forEach(v => {
+            if (v && v.imei && v.pagado_plataforma !== undefined) {
+                estadosLocalesPago[String(v.imei)] = v.pagado_plataforma;
+            }
+        });
+
         const respuesta = await fetch(API_URL);
         const datos = await respuesta.json();
         inventario = datos.inventario || [];
-        ventas = datos.ventas || [];
+        ventas = (datos.ventas || []).map(v => {
+            if (v && v.imei && (v.pagado_plataforma === undefined || v.pagado_plataforma === "")) {
+                v.pagado_plataforma = estadosLocalesPago[String(v.imei)] !== undefined
+                    ? estadosLocalesPago[String(v.imei)]
+                    : false;
+            }
+            return v;
+        });
         registroHistorico = datos.registro || [];
         facturas = datos.facturas || []; 
         guardarDatosLocales();
@@ -133,6 +203,8 @@ async function sincronizarDesdeNube() {
         console.log("Error al sincronizar con la nube, usando datos locales:", error);
     }
 }
+
+renderizarVistas();
 sincronizarDesdeNube();
 
 function guardarDatosLocales() {
@@ -166,21 +238,38 @@ function renderizarVistas() {
     });
 
     if(tbodyVentas) tbodyVentas.innerHTML = '';
-    if(listaImeisVentas) listaImeisVentas.innerHTML = '';
+    if(listaImeisVentas) {
+        listaImeisVentas.innerHTML = '';
+        ventas.forEach(v => {
+            if (v && v.imei) listaImeisVentas.innerHTML += `<option value="${v.imei}">${v.modelo}</option>`;
+        });
+    }
     
+    // ==========================================
+    // FILTRO AUTOMÁTICO AL MES ACTUAL + PLATAFORMA
+    // ==========================================
     const selectMes = document.getElementById('filtro-mes-ventas');
-    const mesActualFiltro = selectMes ? selectMes.value : 'todos';
+    const hoy = new Date();
+    const mesActualSistema = `${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+    let mesActualFiltro = selectMes ? selectMes.value : mesActualSistema;
+
+    if (selectMes && !selectMes.dataset.init) {
+        mesActualFiltro = mesActualSistema;
+        selectMes.dataset.init = "true";
+    }
     
     let mesesDisponibles = new Set();
+    mesesDisponibles.add(mesActualSistema);
+
     ventas.forEach(v => {
-        const match = String(v.fecha_hora_venta).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-        if (match) mesesDisponibles.add(`${match[2].padStart(2, '0')}/${match[3]}`); 
+        const mesAnio = obtenerMesAnio(v.fecha_hora_venta);
+        if (mesAnio) mesesDisponibles.add(mesAnio); 
     });
 
     if (selectMes) {
         selectMes.innerHTML = '<option value="todos">Mes: Todos</option>';
         const nombresMeses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-        Array.from(mesesDisponibles).sort().reverse().forEach(mes => {
+        Array.from(mesesDisponibles).sort(ordenarMesesDesc).forEach(mes => {
             const [m, a] = mes.split('/');
             const opt = document.createElement('option');
             opt.value = mes;
@@ -192,11 +281,16 @@ function renderizarVistas() {
 
     const ventasFiltradas = ventas.filter(v => {
         if(!v || !v.imei) return false;
-        if (mesActualFiltro === 'todos') return true;
-        const match = String(v.fecha_hora_venta).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-        if(match) {
-            return `${match[2].padStart(2, '0')}/${match[3]}` === mesActualFiltro;
+
+        // 1. Filtro por mes
+        if (mesActualFiltro !== 'todos') {
+            const mesAnio = obtenerMesAnio(v.fecha_hora_venta);
+            if (!mesAnio || mesAnio !== mesActualFiltro) return false;
         }
+
+        // 2. Filtro por plataforma / contado
+        if (!coincidePlataforma(v.plataforma, filtroPlataformaActual)) return false;
+
         return true;
     });
 
@@ -204,7 +298,9 @@ function renderizarVistas() {
     let totalGananciaCalculado = 0;
     
     ventasFiltradas.forEach(venta => {
-        // Cálculo Inteligente de Venta Neta protegiendo caja
+        const indexOriginal = ventas.indexOf(venta);
+        const estaPagado = venta.pagado_plataforma === true || venta.pagado_plataforma === 'true' || venta.pagado_plataforma === 'SI';
+
         let cuotaReal = venta.cuota_inicial || 0;
         let cuotaFantasma = venta.cuota_fantasma || 0;
         let valorNetoVenta = venta.venta_neta !== undefined ? venta.venta_neta : (venta.precio_venta - cuotaFantasma);
@@ -212,7 +308,7 @@ function renderizarVistas() {
         totalVentaCalculado += valorNetoVenta;
         totalGananciaCalculado += venta.ganancia;
         
-        let textoAbono = `<br><small style="color: #666;">Precio: ${formatCOP(venta.precio_venta)}`;
+        let textoAbono = `<br><small style="color: #888;"><span style="color: #28a745; font-weight: bold;">Precio: ${formatCOP(venta.precio_venta)}</span>`;
         if (cuotaReal > 0) textoAbono += `<br>Abono Real: ${formatCOP(cuotaReal)}`;
         if (cuotaFantasma > 0) textoAbono += `<br>Fantasma: ${formatCOP(cuotaFantasma)}`;
         textoAbono += `</small>`;
@@ -220,23 +316,39 @@ function renderizarVistas() {
         if(tbodyVentas) tbodyVentas.innerHTML += `
             <tr>
                 <td style="font-size: 13px;">${limpiarFecha(venta.fecha_hora_venta)}</td>
-                <td>${venta.imei}</td><td><strong>${venta.modelo}</strong></td>
+                <td>${venta.imei}</td>
+                <td>
+                    <div class="modelo-con-estado">
+                        <strong>${venta.modelo}</strong>
+                        <button type="button"
+                                class="btn-pagado ${estaPagado ? 'pagado' : 'pendiente'}"
+                                onclick="togglePagadoPlataforma(${indexOriginal})"
+                                title="${estaPagado ? 'Pagado por plataforma (clic para marcar pendiente)' : 'Pendiente de pago (clic para marcar como pagado)'}">P</button>
+                    </div>
+                </td>
                 <td>${formatCOP(venta.precio_entrada)}</td>
                 <td><span style="color: #dc3545; font-weight: bold;">${formatCOP(valorNetoVenta)}</span> ${textoAbono}</td>
                 <td style="color: var(--primary-orange); font-size: 13px;">${venta.plataforma || 'N/A'}</td>
                 <td style="color: #28a745; font-weight: bold;">+ ${formatCOP(venta.ganancia)}</td>
             </tr>`;
-            
-        if(listaImeisVentas) listaImeisVentas.innerHTML += `<option value="${venta.imei}">${venta.modelo}</option>`;
     });
+
+    const etiquetaPlataforma = filtroPlataformaActual !== 'todas' ? ` (${filtroPlataformaActual.toUpperCase()})` : '';
 
     if (ventasFiltradas.length > 0 && tbodyVentas) {
         tbodyVentas.innerHTML += `
             <tr style="background-color: rgba(255, 102, 0, 0.1);">
-                <td colspan="4" style="text-align: right; font-weight: bold; color: var(--primary-orange); font-size: 15px;">TOTALES ${mesActualFiltro === 'todos' ? 'GENERALES' : 'DEL MES'}:</td>
+                <td colspan="4" style="text-align: right; font-weight: bold; color: var(--primary-orange); font-size: 15px;">TOTALES ${mesActualFiltro === 'todos' ? 'GENERALES' : 'DEL MES'}${etiquetaPlataforma}:</td>
                 <td style="font-weight: bold; color: #dc3545; font-size: 15px;">${formatCOP(totalVentaCalculado)}</td>
                 <td></td>
                 <td style="font-weight: bold; color: #28a745; font-size: 15px;">+ ${formatCOP(totalGananciaCalculado)}</td>
+            </tr>`;
+    } else if (tbodyVentas) {
+        tbodyVentas.innerHTML = `
+            <tr>
+                <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 25px;">
+                    No hay ventas registradas${filtroPlataformaActual !== 'todas' ? ` por ${filtroPlataformaActual}` : ''} para este periodo.
+                </td>
             </tr>`;
     }
 
@@ -256,24 +368,24 @@ function renderizarVistas() {
     if(tbodyFacturas) tbodyFacturas.innerHTML = '';
     
     const selectMesFacturas = document.getElementById('filtro-mes-facturas');
-    let mesFiltroFacturas = selectMesFacturas ? selectMesFacturas.value : 'todos';
+    let mesFiltroFacturas = selectMesFacturas ? selectMesFacturas.value : mesActualSistema;
 
     if (selectMesFacturas && !selectMesFacturas.dataset.init) {
-        const hoy = new Date();
-        mesFiltroFacturas = `${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+        mesFiltroFacturas = mesActualSistema;
         selectMesFacturas.dataset.init = "true";
     }
 
     let mesesFacturasDisp = new Set();
+    mesesFacturasDisp.add(mesActualSistema);
     facturas.forEach(f => {
-        const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-        if (match) mesesFacturasDisp.add(`${match[2].padStart(2, '0')}/${match[3]}`); 
+        const mesAnio = obtenerMesAnio(f.fecha_factura);
+        if (mesAnio) mesesFacturasDisp.add(mesAnio); 
     });
 
     if (selectMesFacturas) {
         selectMesFacturas.innerHTML = '<option value="todos">Mes: Todos</option>';
         const nombresMeses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-        Array.from(mesesFacturasDisp).sort().reverse().forEach(mes => {
+        Array.from(mesesFacturasDisp).sort(ordenarMesesDesc).forEach(mes => {
             const [m, a] = mes.split('/');
             const opt = document.createElement('option');
             opt.value = mes;
@@ -281,19 +393,13 @@ function renderizarVistas() {
             if (mes === mesFiltroFacturas) opt.selected = true;
             selectMesFacturas.appendChild(opt);
         });
-        
-        if(selectMesFacturas.selectedIndex === -1) {
-            selectMesFacturas.value = 'todos';
-            mesFiltroFacturas = 'todos';
-        }
     }
 
     const facturasFiltradas = facturas.filter(f => {
         if(!f || !f.cliente_nombre) return false;
         if (mesFiltroFacturas === 'todos') return true;
-        const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-        if(match) return `${match[2].padStart(2, '0')}/${match[3]}` === mesFiltroFacturas;
-        return true;
+        const mesAnio = obtenerMesAnio(f.fecha_factura);
+        return mesAnio ? mesAnio === mesFiltroFacturas : false;
     });
 
     facturasFiltradas.forEach(f => {
@@ -317,7 +423,33 @@ function renderizarVistas() {
 }
 
 // ==========================================
-// NUEVO: ELIMINAR FACTURA DEL HISTORIAL
+// CAMBIAR ESTADO PAGADO POR PLATAFORMA (P)
+// ==========================================
+window.togglePagadoPlataforma = function(index) {
+    const venta = ventas[index];
+    if (!venta) return;
+
+    const estadoActual = venta.pagado_plataforma === true || venta.pagado_plataforma === 'true' || venta.pagado_plataforma === 'SI';
+    venta.pagado_plataforma = !estadoActual;
+
+    guardarDatosLocales();
+    renderizarVistas();
+
+    if (API_URL && !API_URL.includes("AQUI_PEGA")) {
+        fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({
+                accion: 'marcar_pagado',
+                imei: venta.imei,
+                pagado_plataforma: venta.pagado_plataforma
+            }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        }).catch(err => console.log("Error actualizando estado de pago en nube:", err));
+    }
+};
+
+// ==========================================
+// ELIMINAR FACTURA DEL HISTORIAL
 // ==========================================
 window.eliminarFactura = function(index) {
     if(!confirm("¿Estás seguro de que deseas eliminar esta factura de forma permanente?")) return;
@@ -499,7 +631,6 @@ document.getElementById('form-venta').addEventListener('submit', function(e) {
     const fantasmaInput = document.getElementById('cuota_fantasma');
     const cuotaFantasma = fantasmaInput && fantasmaInput.value ? limpiarNumero(fantasmaInput.value) : 0;
 
-    // Venta Neta no cuenta el abono fantasma
     const ventaNeta = precioVenta - cuotaFantasma;
     const saldoPendiente = precioVenta - cuotaInicialReal - cuotaFantasma;
     const ganancia = ventaNeta - equipoEncontrado.precio_entrada;
@@ -514,7 +645,8 @@ document.getElementById('form-venta').addEventListener('submit', function(e) {
         venta_neta: ventaNeta,
         saldo_pendiente: saldoPendiente,
         plataforma: plataformaSeleccionada,
-        ganancia: ganancia
+        ganancia: ganancia,
+        pagado_plataforma: false
     };
 
     inventario = inventario.filter(item => item && String(item.imei) !== String(equipoEncontrado.imei));
@@ -596,7 +728,8 @@ window.descargarPDF = function(tipo) {
             index + 1, limpiarFecha(eq.fecha), eq.imei, eq.modelo, `${eq.ram} / ${eq.rom}`, formatCOP(eq.precio_entrada)
         ]);
     } else if (tipo === 'ventas') {
-        titulo = "Historial de Ventas - Cellshoping";
+        const sufijoPlat = filtroPlataformaActual !== 'todas' ? ` (${filtroPlataformaActual})` : '';
+        titulo = `Historial de Ventas${sufijoPlat} - Cellshoping`;
         columnas = ["Fecha Venta", "IMEI", "Modelo", "Plataforma", "Costo", "Venta Neta", "Ganancia"];
         
         const selectMes = document.getElementById('filtro-mes-ventas');
@@ -604,9 +737,11 @@ window.descargarPDF = function(tipo) {
         
         const ventasFiltradasPDF = ventas.filter(v => {
             if(!v || !v.imei) return false;
-            if (mesActualFiltro === 'todos') return true;
-            const match = String(v.fecha_hora_venta).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-            if(match) return `${match[2].padStart(2, '0')}/${match[3]}` === mesActualFiltro;
+            if (mesActualFiltro !== 'todos') {
+                const mesAnio = obtenerMesAnio(v.fecha_hora_venta);
+                if (!mesAnio || mesAnio !== mesActualFiltro) return false;
+            }
+            if (!coincidePlataforma(v.plataforma, filtroPlataformaActual)) return false;
             return true;
         });
 
@@ -644,9 +779,8 @@ window.descargarPDF = function(tipo) {
         const filtradasPDF = facturas.filter(f => {
             if(!f || !f.cliente_nombre) return false;
             if (mesFiltro === 'todos') return true;
-            const match = String(f.fecha_factura).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-            if(match) return `${match[2].padStart(2, '0')}/${match[3]}` === mesFiltro;
-            return true;
+            const mesAnio = obtenerMesAnio(f.fecha_factura);
+            return mesAnio ? mesAnio === mesFiltro : false;
         });
 
         filas = filtradasPDF.map(f => [
@@ -684,7 +818,7 @@ window.descargarPDF = function(tipo) {
         }
     });
 
-    const nombreArchivo = titulo.replace(/ /g, "_").toLowerCase();
+    const nombreArchivo = titulo.replace(/[ ()]/g, "_").replace(/_+/g, "_").toLowerCase();
     doc.save(`${nombreArchivo}.pdf`);
 };
 
@@ -824,7 +958,6 @@ if (formFactura) {
 function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaClienteBase64, cuotas, valorCuota, frecuencia, numeroFactura) {
     const fechaActual = new Date().toLocaleString('es-CO');
     
-    // SUMAMOS LO REAL + LO FANTASMA PARA QUE EL CLIENTE VEA SU ABONO COMPLETO ACORDE AL CONTRATO
     let cuotaR = equipo.cuota_inicial || 0;
     let cuotaF = equipo.cuota_fantasma || 0;
     let abonoMostrar = cuotaR + cuotaF;
@@ -836,7 +969,6 @@ function imprimirTicketPOS(equipo, cliente, cedula, telefono, vendedor, firmaCli
 
     let logoRuta = window.location.origin + window.location.pathname.replace('index.html', '') + 'logo.png';
 
-    // APLICACIÓN EXACTA DE DIMENSIONES 80(72.1) x 210mm
     let ticketHTML = `
     <html>
     <head>
@@ -978,7 +1110,6 @@ window.descargarFacturaHistorica = function(index) {
 
         let finalY = doc.lastAutoTable.finalY + 5;
 
-        // CALCULAMOS EL ABONO SUMADO PARA EL PDF TAMBIÉN
         let cuotaR = f.cuota_inicial || 0;
         let cuotaF = f.cuota_fantasma || 0;
         let abonoMostrar = cuotaR + cuotaF;

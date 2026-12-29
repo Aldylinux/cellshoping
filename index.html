@@ -7,7 +7,7 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#ff6600">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="stylesheet" href="style.css?v=95">
+    <link rel="stylesheet" href="style.css?v=97">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
 </head>
 <body>
@@ -155,9 +155,22 @@
 
         <!-- Pestaña: Historial de Ventas -->
         <section id="ventas" class="tab-content">
-            <div class="card">
-                <div class="card-header" style="flex-wrap: wrap; gap: 15px;">
+            <div class="card-header header-ventas">
                     <h3 style="margin:0; border:none; padding:0;">Historial de Equipos Vendidos</h3>
+
+                    <!-- Filtros circulares por plataforma -->
+                    <div id="filtros-plataforma" class="filtros-plataforma">
+                        <button type="button" class="btn-logo-filtro" onclick="filtrarPlataforma('PayJoy', this)" title="Filtrar ventas PayJoy">
+                            <img src="logo-payjoy.png" alt="PayJoy">
+                        </button>
+                        <button type="button" class="btn-logo-filtro" onclick="filtrarPlataforma('Aló Crédit', this)" title="Filtrar ventas Aló Crédit">
+                            <img src="logo-alo.png" alt="Aló Crédit">
+                        </button>
+                        <button type="button" class="btn-logo-filtro" onclick="filtrarPlataforma('Contado', this)" title="Filtrar ventas de Contado">
+                            <img src="logo-contado.png" alt="Contado">
+                        </button>
+                    </div>
+
                     <div style="display: flex; gap: 10px; align-items: center;">
                         <select id="filtro-mes-ventas" onchange="renderizarVistas()" style="padding: 8px 12px; border: 1px solid var(--primary-orange); border-radius: 6px; cursor: pointer; font-weight: bold; width: auto; font-size: 14px;">
                             <option value="todos">Mes: Todos</option>
@@ -316,6 +329,6 @@
     <script src="https://unpkg.com/html5-qrcode"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
-    <script src="app.js?v=111"></script>
+    <script src="app.js?v=114"></script>
 </body>
 </html>
